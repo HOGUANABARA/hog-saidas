@@ -467,7 +467,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.216 · sonda endolaser 25 GA curva (nova) na ficha de saída</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.217 · pedido aguardando NF pode voltar para ajustes</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -11084,6 +11084,7 @@ function rcRenderizar(){
         ${ped.aprovado_em?`<span>✔ aprovado ${(''+ped.aprovado_em).slice(0,10).split('-').reverse().join('/')}${ped.aprovado_por?' por '+ped.aprovado_por:''}</span>`:''}
         <span style="margin-left:auto;display:flex;align-items:center;gap:10px">
           <button type="button" onclick="dePedidoPDF(${ped.id})" title="Abre o pedido no modelo padrão, para imprimir ou mandar ao fornecedor" style="background:var(--branco);color:var(--azul);border:1.5px solid var(--azul-medio,#AED6F1);border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;font-family:var(--fonte);white-space:nowrap">🖨 Imprimir pedido</button>
+          <button type="button" onclick="rcVoltarParaAjustes(${ped.id})" title="O fornecedor mudou algo (item, quantidade, preço) e a nota ainda não chegou? Isto devolve o pedido inteiro para 🛒 Pedidos, onde dá para incluir item, tirar linha e corrigir valor. A aprovação é desfeita e você aprova de novo depois. Não mexe em estoque, e não funciona se já houver nota lançada." style="background:var(--branco);color:#7D6608;border:1.5px solid #F5E6B8;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer;font-family:var(--fonte);white-space:nowrap">↩ Voltar para ajustes</button>
           <span style="color:var(--cinza-4)">confira o que foi pedido e marque o que chegou</span></span>
       </div>
       ${ped.obs_fornecedor?`<div style="padding:8px 16px;background:#FEF9E7;border-bottom:1px solid #F5E6B8;font-size:11.5px;color:#7D6608">📨 <b>Combinado com o fornecedor:</b> ${ped.obs_fornecedor}</div>`:''}
@@ -11413,6 +11414,58 @@ async function rcMarcarProblema(ordemId){
     if(oq && oq.pedido_id) await rcConcluirPedidoSePronto(oq.pedido_id);
     rcCarregar();
   }catch(e){ toast('Erro: '+e.message,'erro'); }
+}
+
+// ═══ v4.217 — VOLTAR O PEDIDO PARA AJUSTES ═════════════════════════════════
+// Ela, 23/11: "preciso de um ajuste na aba aguardando NF dos pedidos do CC —
+// quando tem alteração, não tem a opção de voltar para ajustes".
+// A aba Receber NF só deixava mexer LINHA por linha (✎ qtd/valor, ↔ trocar
+// material, 🚫 não veio). Faltava o caminho do pedido INTEIRO: quando o
+// fornecedor muda o combinado, ela precisa incluir item, tirar linha e corrigir
+// — e isso só existe na aba 🛒 Pedidos, que carrega `status = EM_MONTAGEM`.
+// Este botão desfaz exatamente o que a aprovação fez (`apAprovarPedido`):
+// status volta a EM_MONTAGEM, `aprovado_em`/`aprovado_por` são limpos e as
+// ordens voltam a `aprovado_pedido = false`. Nada de estoque é tocado.
+//
+// ⚠️ A regra dela de 15/09 — "pedido não volta para orçamento" — continua de pé:
+//    isto NÃO volta para o orçamento (esse caminho tem botão próprio e só vale em
+//    montagem). Aqui o pedido continua existindo, com o mesmo fornecedor; só volta
+//    um passo para ser corrigido e aprovado de novo.
+// ⚠️ TRAVA: se já existe nota lançada para alguma ordem deste pedido, não volta.
+//    A nota aponta para a ordem (`notas_fiscais.ordem_compra_id`), e em montagem a
+//    ordem pode ser apagada — a nota ficaria órfã. Nesse caso, apagar a nota antes.
+async function rcVoltarParaAjustes(pid){
+  const p = (rcPedidos||[]).find(x=>x.id===pid);
+  if(!p){ toast('Não achei o pedido #'+pid+' na tela. Clique em 🔄 Atualizar e tente de novo.','erro'); return; }
+  if(p.status!=='AGUARDANDO_ENTREGA'){
+    toast('Só pedido aguardando entrega volta para ajustes — o #'+pid+' está como '+p.status+'.','erro'); return;
+  }
+  const ords = (rcOrdens||[]).filter(o=>o.pedido_id===pid);
+  let notas = [];
+  if(ords.length){
+    try{ notas = (await sbFetch('notas_fiscais?select=id,numero_nf&ordem_compra_id=in.('
+          +ords.map(o=>o.id).join(',')+')&limit=50')) || []; }catch(e){}
+  }
+  if(notas.length){
+    toast('O pedido #'+pid+' já tem nota lançada ('+notas.map(n=>n.numero_nf||('#'+n.id)).join(', ')
+      +'). Apague a nota salva primeiro — senão ela fica sem o item.','erro');
+    return;
+  }
+  const quando = new Date().toLocaleDateString('pt-BR');
+  if(!confirm('Voltar o pedido #'+pid+' ('+rcNomeFornecedor(p.fornecedor_id)+') para ajustes?\n\n'
+    + ords.length+' item(ns) saem da fila da NF e o pedido vai para a aba 🛒 Pedidos, em montagem.\n'
+    + 'Lá você pode incluir item, tirar linha e corrigir quantidade e valor.\n\n'
+    + 'A aprovação de '+((''+(p.aprovado_em||'')).slice(0,10).split('-').reverse().join('/')||'—')
+    + ' é desfeita: depois de ajustar, mande para aprovação e aprove de novo.\n'
+    + 'Nenhum saldo de estoque é tocado.')) return;
+  try{
+    await sbFetch('pedidos?id=eq.'+pid,'PATCH',{
+      status:'EM_MONTAGEM', aprovado_em:null, aprovado_por:null,
+      observacao:((p.observacao||'')+' | Voltou para ajustes em '+quando+' (estava aguardando NF)').trim() });
+    await sbFetch('ordens_compra?pedido_id=eq.'+pid,'PATCH',{ aprovado_pedido:false });
+    toast('↩ Pedido #'+pid+' voltou para ajustes — abra 🛒 Pedidos, corrija e mande para aprovação de novo.','sucesso');
+    rcCarregar();
+  }catch(e){ toast('Erro ao voltar para ajustes: '+e.message,'erro'); }
 }
 
 async function rcReabrirPedido(ordemId){
