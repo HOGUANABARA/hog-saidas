@@ -467,7 +467,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.217 · pedido aguardando NF pode voltar para ajustes</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.218 · a LIO tem valor de estoque próprio, fora do CC</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -14291,11 +14291,25 @@ let pnSaldoBusca='';
 // o resto = Centro Cirúrgico) e as abas de Higiene e Inventário já a usavam;
 // só o Painel somava tudo junto — e o saco de lixo aparecia no valor do CC.
 let pnSaldoSetor='CC';
-const PN_SETORES=[ ['CC','🏥 Centro Cirúrgico'], ['HIG','🧼 Higiene / Copa'], ['ADM','🗂️ Administrativo'], ['TODOS','Σ Todos'] ];
+// v4.218 — ela, 24/11: "o valor de estoque do cc misturou com as lios, preciso de
+// campos separados". As 124 LIO são todas `POR_PROCEDIMENTO`, então caíam no "resto =
+// Centro Cirúrgico" e dobravam o valor do CC: R$ 163.286 de lente dentro de
+// R$ 279.779. Agora é o QUARTO estoque, com valor próprio.
+const PN_SETORES=[ ['CC','🏥 Centro Cirúrgico'], ['LIO','👁️ LIO (lentes)'], ['HIG','🧼 Higiene / Copa'], ['ADM','🗂️ Administrativo'], ['TODOS','Σ Todos'] ];
+// A LIO não tem classe própria no banco (mexer no `classe_compra` mudaria a régua de
+// compra e a tela de pedido). O que a identifica é o cadastro: nome "LIO <MODELO> +DD,D D"
+// (as 124 do SQL 113) ou a descrição da nota, que diz LENTE INTRAOCULAR. Testo as duas,
+// para que renomear uma delas não devolva a lente para dentro do CC.
+function pnEhLio(m){
+  if(!m) return false;
+  if(/^LIO\s/i.test(String(m.nome||''))) return true;
+  return /LENTE\s+INTRA\s*OCULAR|LENTE\s+INTRAOCULAR/i.test(String(m.descricao_nf||''));
+}
 function pnSetorDe(mid){
   const m=(typeof pnMatFull!=='undefined')&&pnMatFull[mid]; const c=(m&&m.classe_compra)||'';
   if(c==='LIMPEZA'||c==='COPA') return 'HIG';
   if(/^ADM_/.test(c)) return 'ADM';
+  if(pnEhLio(m)) return 'LIO';   // antes da regra do CC: a LIO é POR_PROCEDIMENTO
   return 'CC';
 }
 function pnSaldoSetorIr(s){ pnSaldoSetor=s; pnSaldos(); }
@@ -14308,7 +14322,7 @@ function pnSaldos(){
     return { mid, nome:r.material||((pnUvp[mid]&&pnUvp[mid].nome)||('#'+mid)),
              un:r.unidade_medida||'', saldo, uvp, valor:saldo*uvp, setor:pnSetorDe(mid) };
   }).filter(x=>x.saldo!==0 || x.uvp>0);
-  const porSetor={CC:0,HIG:0,ADM:0,TODOS:0};
+  const porSetor={CC:0,LIO:0,HIG:0,ADM:0,TODOS:0};
   linhas.forEach(x=>{ porSetor[x.setor]+=x.valor; porSetor.TODOS+=x.valor; });
   const doSetor = pnSaldoSetor==='TODOS' ? linhas : linhas.filter(x=>x.setor===pnSaldoSetor);
   const termo=(pnSaldoBusca||'').trim().toUpperCase();
