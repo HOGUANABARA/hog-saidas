@@ -467,7 +467,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.218 · a LIO tem valor de estoque próprio, fora do CC</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.219 · o orçamento pergunta para onde vai o item, e a bandeira da saída tem ação</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -3565,6 +3565,78 @@ function hogForaDoPadrao(medicoNome, dataISO, fellow, totalPac){
 }
 
 // ── ENVIAR PARA APROVAÇÃO ─────────────────────────────────────
+/* ═══ v4.219 — A CONFERÊNCIA DO PADRÃO SAI DA APROVAÇÃO E VEM PARA O LANÇAMENTO ═══
+   Ela, 27/11: "caso faltem itens comuns na cirurgia escolhida, abrir uma janela para
+   que a técnica consiga identificar o que está fora do padrão e perguntar se ela
+   concorda ou quer voltar para ajustar".
+   A conta já existia e estava pronta (`apdBase`, `apdFlagItem`, `apdFaltando`, v4.144)
+   — mas rodava só em `apdMeta`, que é a tela da GESTORA, depois que a técnica lançou e
+   foi embora. Quem poderia corrigir na hora nunca via o aviso, e sobrava para a
+   aprovação, que é justamente onde não dava para mexer.
+   Aqui ela roda por TIPO de cirurgia (a base de comparação é por tipo) e junta, no mesmo
+   painel, os avisos de agenda da v4.58. Nada trava: é confirmar ou voltar. */
+async function lancConferir(medico, data, tipos){
+  const fellowSel = document.getElementById('sel-fellow').value === 'true';
+  const linhas = [];
+  // 1) os avisos de agenda (médico sem histórico no dia, fellow anômalo, nº de pacientes)
+  try{
+    await hogPadraoCarregar();
+    const totalPac = tipos.reduce((s,t)=>s+(Number(t.pacientes)||0),0);
+    for(const a of (hogForaDoPadrao(medico, data, fellowSel, totalPac)||[])) linhas.push('⚠ '+a);
+  }catch(e){}
+  // 2) o que destoa dos períodos iguais, item a item, e o que não foi lançado
+  try{
+    await apdRefCarregar();
+    for(let j=0;j<tipos.length;j++){
+      const t = tipos[j];
+      const p = { periodo: {
+            qtd_pacientes: Number(t.pacientes)||0, data: data, fellow: fellowSel,
+            modalidade: t.modalidade||null, paciente_de: null,
+            medicos:{ nome: medico }, tipos_cirurgia:{ nome: t.tipo } },
+          itens: [] };
+      for(const item of materiaisTabela){
+        const q = parseFloat(item.qtds[j]);
+        if(!q || q<=0) continue;
+        const mat = (typeof resolverMaterial==='function') ? resolverMaterial(item.nome) : null;
+        if(!mat) continue;
+        p.itens.push({ material_id: mat.id, nome: item.nome, qtd: q,
+                       reproc: !!(typeof matRemessa!=='undefined' && matRemessa[mat.id]) });
+      }
+      if(!p.itens.length) continue;
+      const base = apdBase(p);
+      if(!base) continue;                       // sem período igual não há régua
+      const rot = tipos.length>1 ? (t.tipo+': ') : '';
+      // uma linha por item que destoa — cada um pede uma olhada
+      for(const it of p.itens){
+        const fl = apdFlagItem(p, it);
+        if(fl) linhas.push('🚩 '+rot+it.nome+' — '+fl.txt);
+      }
+      // e UMA linha só para o que não foi lançado: a lista inteira vira parede de
+      // texto com rolagem, e rolagem é game over. Mesmo formato do cartão da aprovação.
+      const faltam = apdFaltando(p);
+      if(faltam.length){
+        const nomes = faltam.slice(0,6).map(f=>f.nome).join(' · ');
+        linhas.push('🕳 '+rot+'não lançado: '+nomes+(faltam.length>6?(' +'+(faltam.length-6)):'')
+                  + ' — aparece(m) em quase todos os períodos iguais');
+      }
+    }
+  }catch(e){ console.warn('conferência do padrão no lançamento:', e); }
+
+  if(!linhas.length) return true;               // nada a conferir: segue direto
+  // teto de 8 linhas: o painel tem de caber sem rolar
+  const mostra = linhas.slice(0,8);
+  if(linhas.length > 8) mostra.push('… e mais '+(linhas.length-8)+' aviso(s) do mesmo tipo');
+  const esc = await hogMenu({
+    titulo:'Confira antes de enviar',
+    texto:'Comparei com as cirurgias iguais, por paciente:\n\n• ' + mostra.join('\n• '),
+    opcoes:[
+      { rot:'Está certo — enviar', ico:'✓', valor:'enviar',
+        desc:'o lançamento segue para a aprovação como está' },
+      { rot:'Voltar e ajustar',    ico:'↩', valor:'voltar',
+        desc:'a tela fica como está, com tudo o que você digitou' } ] });
+  return esc === 'enviar';
+}
+
 async function enviarAprovacao() {
   const medico = document.getElementById('sel-medico').value;
   const data   = document.getElementById('inp-data').value;
@@ -3577,14 +3649,8 @@ async function enviarAprovacao() {
   const itens = materiaisTabela.filter(m => m.qtds.some(q => parseFloat(q) > 0));
   if (!itens.length)          { toast('Informe a quantidade de pelo menos um material.', 'erro'); return; }
 
-  // v4.58 — gatilhos de atenção: fora do padrão pede confirmação, não trava
-  try{
-    await hogPadraoCarregar();
-    const fellowSel = document.getElementById('sel-fellow').value === 'true';
-    const totalPac = tipos.reduce((s,t)=>s+(Number(t.pacientes)||0),0);
-    const avisos = hogForaDoPadrao(medico, data, fellowSel, totalPac);
-    if (avisos.length && !confirm('⚠️ FORA DO COMUM — confira antes de enviar:\n\n• ' + avisos.join('\n• ') + '\n\nEnviar mesmo assim?')) return;
-  }catch(e){}
+  // v4.58 + v4.219 — a conferência acontece AQUI, com a técnica ainda na tela
+  if (!await lancConferir(medico, data, tipos)) return;
 
   const tiposComProto = tipos.map(t => ({ ...t, protocolosLabel: (t.protocolos||[]).join(' + ') || '—' }));
   const reg = { id: Date.now(), medico, data, fellow: document.getElementById('sel-fellow').value, tipos: tiposComProto, itens, registrado_em: new Date().toLocaleString('pt-BR'), status: 'pendente' };
@@ -4019,14 +4085,19 @@ function renderizarPendentes() {
               onchange="editarQtdPendente(${i},${k},this.value)"
               onfocus="this.style.borderColor='var(--azul-medio)'"
               onblur="this.style.borderColor='var(--cinza-2)'" />
+            ${it.reproc ? '' : `<button onclick="aprExcluirItem(${i},${k})" title="Tirar este item da saída — não mexe no estoque, porque ela ainda não foi aprovada"
+              style="margin-left:6px;background:#FDEDEC;color:var(--vermelho);border:1px solid #F5B7B1;border-radius:5px;padding:3px 7px;font-size:11px;font-weight:800;cursor:pointer;font-family:var(--fonte)">✕ Tirar</button>`}
           </td>
         </tr>`;
     });
 
+    const emAjuste = aprEmAjuste(p);   // v4.219
     return `
-    <div class="item-pendente">
+    <div class="item-pendente"${emAjuste?' style="border-left:4px solid #F5B041"':''}>
       <div>
         <div class="info-periodo">${ehDiversa ? medico : '🏥 ' + medico + ' — ' + tipos}</div>
+        ${emAjuste ? `<div style="background:#FEF9E7;border:1px solid #F5D76E;color:#7D6608;border-radius:6px;padding:7px 10px;margin:6px 0;font-size:12px;font-weight:600">↩ ${emAjuste}
+          <button onclick="aprAjusteResolvido(${i})" style="margin-left:8px;background:var(--branco);border:1px solid #F5D76E;color:#7D6608;border-radius:5px;padding:2px 8px;font-size:11px;font-weight:800;cursor:pointer;font-family:var(--fonte)">já foi ajustado</button></div>` : ''}
         ${apdMeta(p, ehDiversa, tipos, data)}
         <table class="mini-tabela">
           <tr style="background:var(--cinza-1)">
@@ -4042,8 +4113,9 @@ function renderizarPendentes() {
         ${ehDiversa ? '' : `<button class="btn btn-secundario btn-sm" onclick="aprPacientes(${i})" title="Corrigir quantos pacientes foram atendidos neste período">👥 Pacientes</button>`}
         ${ehDiversa ? '' : `<button class="btn btn-secundario btn-sm" onclick="aprMedico(${i})" title="Trocar o médico, a cirurgia ou a modalidade deste período">🩺 Médico</button>`}
         ${ehDiversa ? '' : `<button class="btn btn-secundario btn-sm" onclick="aprDividir(${i})" title="Foram dois médicos neste período? Separe as quantidades em dois registros">✂️ Dividir</button>`}
+        ${emAjuste ? '' : `<button class="btn btn-secundario btn-sm" onclick="aprDevolverAjustes(${i})" title="Marca esta saída como em ajuste, com o motivo escrito, para ninguém aprovar enquanto a equipe confere. Nada é apagado e o estoque não se mexe.">↩ Devolver para ajustes</button>`}
         <button class="btn btn-aprovar btn-sm" onclick="aprovar(${i})">✓ Aprovar</button>
-        <button class="btn btn-rejeitar btn-sm" onclick="rejeitar(${i})">✕</button>
+        <button class="btn btn-rejeitar btn-sm" onclick="rejeitar(${i})" title="Joga a saída inteira fora: apaga do banco todas as movimentações deste registro. Para só pedir um acerto, use ↩ Devolver para ajustes.">✕</button>
       </div>
     </div>`;
   }).join('');
@@ -4163,6 +4235,101 @@ function editarQtdPendente(i, k, val) {
   if (isNaN(qtd) || qtd < 0) return;
   pendentes[i].itens[k].qtd = qtd;
   pendentes[i].itens[k].editado = true;
+}
+
+/* ═══ v4.219 — A BANDEIRA PASSA A TER AÇÃO ═══════════════════════════════════
+   Ela, 27/11: "tenho tido flags na aprovação, mas não consigo editar, excluir
+   itens, ou devolver para que possamos ajustar". A quantidade já era editável e
+   o ➕ Incluir item existia desde a v4.6e; faltavam os outros dois caminhos.
+   · TIRAR UM ITEM: não existia. Zerar a quantidade não apaga a linha — grava
+     movimentação de zero. E o ✕ do cartão (`rejeitar`) é outra coisa: APAGA do
+     banco todas as movimentações do registro e ainda tenta apagar o período.
+   · DEVOLVER: o ↩ existia só na lista das JÁ APROVADAS (`apvDevolver`). Aqui a
+     saída ainda está pendente, então devolver não desfaz nada de estoque — é
+     marcar o registro como "em ajuste", com o motivo escrito, para ninguém
+     aprovar sem querer enquanto a equipe confere. ⚠️ Não existe tela da equipe:
+     o aviso vive aqui, no cartão. */
+async function aprExcluirItem(i, k){
+  const p = pendentes[i]; if(!p) return;
+  const it = p.itens[k]; if(!it) return;
+  if(it.reproc){
+    toast('Peça reprocessada não sai por aqui — ela vive no livro de remessas. Zere a quantidade para tirá-la da fila.','erro');
+    return;
+  }
+  if(!it.id){ p.itens.splice(k,1); renderizarPendentes(); return; }
+  const ultimo = p.itens.filter(x=>!x.reproc).length <= 1;
+  const ok = await hogConfirma({
+    titulo:'Tirar este item da saída?', perigo:true, ok:'Tirar item',
+    texto:'"'+(it.nome||'item')+'" — '+it.qtd+' un\n\n'
+        + 'A linha é apagada do banco. O estoque NÃO se mexe: esta saída ainda não foi aprovada.'
+        + (ultimo ? '\n\n⚠️ É o último item deste registro. Sem itens, o registro some da lista.' : '') });
+  if(!ok) return;
+  try{
+    const res = await fetch(`${sbUrl}/rest/v1/movimentacoes?id=eq.${it.id}&aprovado=eq.false`, {
+      method:'DELETE', headers:{ 'apikey': sbKey, 'Content-Type':'application/json', 'Prefer':'return=representation' } });
+    if(!res.ok) throw new Error(await res.text());
+    const linhas = await res.json();
+    if(!(linhas||[]).length){
+      toast('Nada foi apagado — ou o item já foi aprovado por alguém, ou falta permissão DELETE no banco.','erro');
+      return;
+    }
+  }catch(e){ toast('Erro ao tirar o item: '+e.message,'erro'); return; }
+  p.itens.splice(k,1);
+  p.ids = (p.ids||[]).filter(id=>id!==it.id);
+  if(!p.itens.length){ pendentes.splice(i,1); }
+  atualizarBadge(); renderizarPendentes(); carregarSaldos();
+  toast('Item tirado da saída ✓','sucesso');
+}
+
+function aprEmAjuste(p){
+  const t = (p.itens||[]).map(x=>x.observacao||'').find(t=>/Devolvida para ajustes por/i.test(t));
+  if(!t) return null;
+  const m = String(t).match(/Devolvida para ajustes por[\s\S]*$/i);
+  return m ? m[0].trim() : 'Devolvida para ajustes';
+}
+
+async function aprDevolverAjustes(i){
+  const p = pendentes[i]; if(!p) return;
+  const r = await hogPergunta({ titulo:'Devolver para ajustes', ok:'Devolver',
+    texto:'Nada é apagado e o estoque não se mexe — a saída continua parada aqui, '
+        + 'marcada em amarelo com o motivo, até alguém acertar e aprovar.',
+    campos:[{ id:'motivo', rot:'O que precisa ser ajustado?', tipo:'texto-longo',
+              placeholder:'ex.: conferir a quantidade de equipo com a Talita', obrigatorio:true }] });
+  if(!r) return;
+  const motivo = String(r.motivo||'').trim();
+  const quem = (SESSAO ? SESSAO.nome : 'Gestora');
+  const carimbo = 'Devolvida para ajustes por ' + quem + ' em ' + new Date().toLocaleDateString('pt-BR') + ' — ' + motivo;
+  let n = 0;
+  for(const it of (p.itens||[])){
+    if(it.reproc || !it.id) continue;
+    try{
+      const base = await aprObsPreservar(it);
+      const nova = aprObsSemCarimbo(base.replace(/\s*\|\s*$/,'')) ;
+      const texto = (nova ? nova + ' | ' : '') + carimbo;
+      const res = await sbFetch('movimentacoes?id=eq.'+it.id+'&aprovado=eq.false','PATCH',{ observacao: texto });
+      if((res||[]).length){ it.observacao = texto; n++; }
+    }catch(e){ console.warn('devolver para ajustes:', e); }
+  }
+  if(!n){ toast('Não consegui marcar nenhuma linha — recarregue a tela e tente de novo.','erro'); return; }
+  renderizarPendentes();
+  toast('Devolvida para ajustes — '+n+' linha(s) marcada(s) ✓','sucesso');
+}
+
+async function aprAjusteResolvido(i){
+  const p = pendentes[i]; if(!p) return;
+  const ok = await hogConfirma({ titulo:'Tirar a marca de ajuste?', ok:'Tirar marca',
+    texto:'O aviso amarelo sai do cartão e a saída volta a ser uma aprovação comum.' });
+  if(!ok) return;
+  for(const it of (p.itens||[])){
+    if(it.reproc || !it.id) continue;
+    const limpo = aprObsSemCarimbo(it.observacao||'');
+    try{
+      await sbFetch('movimentacoes?id=eq.'+it.id+'&aprovado=eq.false','PATCH',{ observacao: limpo || null });
+      it.observacao = limpo;
+    }catch(e){ console.warn('tirar marca de ajuste:', e); }
+  }
+  renderizarPendentes();
+  toast('Marca de ajuste retirada ✓','sucesso');
 }
 
 async function aprovar(i) {
@@ -7027,9 +7194,10 @@ function ccMarcarClasse(classe){
   ccRender();
   toast('Itens com gatilho marcados ☑ — revise e clique em 📤 Orçar selecionados.','sucesso');
 }
-function ccOrcarSelecionados(){
+async function ccOrcarSelecionados(){
   if(!ccSel.size){ toast('Marque primeiro (☑) os itens que pretende orçar.',''); return; }
   if(!exigirSenhaCompras()) return;
+  if(!await coEscolherDestino(ccSel.size)) return;   // v4.219 — para qual orçamento
   let n=0;
   for(const mid of ccSel){ if(acEnviarParaCotacao(mid, true)) n++; }
   ccSel.clear();
@@ -7138,13 +7306,16 @@ async function acSalvarMinimo(materialId, inp){
 }
 
 // enviar para cotação (Etapa 2) — pede senha de compras
-function ccOrcar(materialId){
+async function ccOrcar(materialId){
   if(!exigirSenhaCompras()) return;
+  if(!await coEscolherDestino(1)) return;   // v4.219 — para qual orçamento
   acEnviarParaCotacao(materialId);
 }
-function ccOrcarClasse(classe){
+async function ccOrcarClasse(classe){
   if(!exigirSenhaCompras()) return;
   const doGrupo = ccDados.filter(r=>(r.classe_compra||'ESPORADICO')===classe && ccGatilho(r).compra);
+  if(!doGrupo.length){ toast('Nada a orçar nesta classe.',''); return; }
+  if(!await coEscolherDestino(doGrupo.length)) return;   // v4.219 — para qual orçamento
   let n=0;
   for(const r of doGrupo){ if(acEnviarParaCotacao(r.material_id, true)) n++; }
   if(typeof coRender === 'function') coRender();
@@ -7391,12 +7562,78 @@ function coFiltroRegravar(){
   return base + '&grupo=in.(' + gs.map(g => '"' + encodeURIComponent(g) + '"').join(',') + ')';
 }
 
+// v4.219 — filtro de UM orçamento só, para o carimbo do fechamento.
+// 'Orçamento 1' é o nome que a tela dá à linha SEM grupo no banco (`it.grupo||'Orçamento 1'`),
+// então ali o filtro tem de alcançar também o nulo — senão o fechamento do orçamento
+// padrão não marca nada e o item volta para a lista.
+function coFiltroGrupoUm(g){
+  const nome = encodeURIComponent(g);
+  return (g === 'Orçamento 1')
+    ? '&or=(grupo.eq."' + nome + '",grupo.is.null)'
+    : '&grupo=eq.' + nome;
+}
+
+// ═══ v4.219 — PARA QUAL ORÇAMENTO VAI O ITEM? ════════════════════════════════
+// Ela, 27/11: "quando vamos colocar itens para orçar, deve abrir a opção para definir
+// para qual orçamento vai, em QUALQUER caminho de inclusão de itens para comprar".
+// Até aqui o item caía calado no `coGrupoAtual` — um orçamento "ativo" invisível que
+// muda sozinho ao abrir e fechar cartão (`coAlternarGrupo`) e ao criar grupo. Era assim
+// que o item aparecia no orçamento errado. Só o "item fora da vitrine" perguntava.
+// Devolve o nome escolhido, já deixando-o ativo, ou null se ela desistiu.
+async function coEscolherDestino(quantos){
+  if(coOrcFoco) return coOrcFoco;                        // janela presa: não há escolha
+  const gs = (typeof coGruposDistintos==='function' ? coGruposDistintos() : []).filter(coGrupoVale);
+  if(!gs.length) return coGrupoAtual || 'Orçamento 1';   // cotação nova: nada a escolher
+  const n = Number(quantos)||1;
+  const opcoes = gs.map(g => ({
+    rot: g, ico: '🗂️', valor: g,
+    desc: (coItens||[]).filter(it=>(it.grupo||'Orçamento 1')===g).length + ' item(ns) hoje'
+  }));
+  opcoes.push({ rot:'Novo orçamento…', ico:'➕', valor:'__novo__',
+                desc:'abre um orçamento só para o que está entrando' });
+  const esc = await hogMenu({
+    titulo: n>1 ? ('Para qual orçamento vão os '+n+' itens?') : 'Para qual orçamento vai o item?',
+    texto: 'O que você escolher aqui é onde o item entra. Dá para arrastar depois, se mudar de ideia.',
+    opcoes });
+  if(!esc) return null;
+  let destino = esc;
+  if(esc === '__novo__'){
+    const r = await hogPergunta({ titulo:'Novo orçamento', ok:'Criar',
+      texto:'O orçamento começa a existir quando o primeiro item entra nele.',
+      campos:[{ id:'nome', rot:'Nome do orçamento', tipo:'texto',
+                valor:'Orçamento '+(gs.length+1), obrigatorio:true }] });
+    destino = r && String(r.nome||'').trim();
+    if(!destino) return null;
+    if(!coFornGrupo[destino]) coFornGrupo[destino] = [];
+    coGruposExcluidos.delete(destino);
+    coGruposEncerrados.delete(destino);
+    if(coGruposCol) coGrupoCriado[destino] = new Date().toISOString();
+  }
+  coGrupoAtual = destino;
+  coGrupoAberto = destino;
+  try{ localStorage.setItem('hog_orc_aberto', destino); }catch(e){}
+  if(typeof coAtualizaLabelGrupo==='function') coAtualizaLabelGrupo();
+  return destino;
+}
+
 // o cabeçalho guarda os fornecedores de TODOS os grupos; a janela só conhece os
 // grupos que carregou, então mescla SEMPRE com o que está no banco.
 // v4.173 — antes a janela não-presa gravava o objeto inteiro e apagava do
 // cabeçalho o fornecedor de orçamento montado por fora: em 20/10 as linhas dos
 // grupos OPHTHALMOS, CRISTÁLIA e OPHTALMED sobreviveram (v4.172) e o
 // fornecedor deles sumiu do cabeçalho no mesmo salvamento.
+// v4.219 — ORÇAMENTO VAZIO NÃO É ORÇAMENTO. Um grupo só merece lugar no cabeçalho
+// quando tem pelo menos um item na tela ou um fornecedor escolhido. Era por aqui que
+// nascia o cartão vazio: `coGruposDaTela()` inclui SEMPRE o `coGrupoAtual`, que começa
+// em 'Orçamento 1' mesmo quando esse nome não existe na cotação — então bastava mexer
+// em qualquer coisa para a gravação automática escrever `'Orçamento 1': []` no banco.
+// E a faxina do `coAbrir` (v4.213) só apaga grupo cujos itens viraram pedido: grupo que
+// nunca teve item era imortal. Enquanto a janela está aberta o grupo recém-criado vive
+// na memória e aparece normalmente; ele passa a ser gravado quando ganha conteúdo.
+function coGrupoVale(g){
+  if((coFornGrupo[g]||[]).length) return true;
+  return (coItens||[]).some(it => (it.grupo||'Orçamento 1') === g);
+}
 async function coSalvarCabecalho(){
   let fg = coFornGrupo;
   try{
@@ -7404,7 +7641,10 @@ async function coSalvarCabecalho(){
     const atual = (cab && cab[0] && cab[0].fornecedores_grupo) || {};
     fg = Object.assign({}, atual);
     if(coOrcFoco) fg[coOrcFoco] = coFornGrupo[coOrcFoco] || [];
-    else for(const g of coGruposDaTela()) fg[g] = coFornGrupo[g] || [];
+    else for(const g of coGruposDaTela()){
+      if(coGrupoVale(g)) fg[g] = coFornGrupo[g] || [];
+      else delete fg[g];   // vazio não entra, e o que já estava vazio no banco sai
+    }
     // v4.213 — e o que foi excluído ou já virou pedido sai, mesmo tendo vindo do
     // banco: é esta linha que encerra a corrida entre o excluir e o autosave.
     for(const g of coGruposExcluidos) delete fg[g];
@@ -7571,10 +7811,31 @@ async function coAbrir(id){
     for(const g of comItem) if(!abertos.has(g)) coGruposEncerrados.add(g);
     // os que ainda estão no cabeçalho saem de lá de uma vez — é o que faz o
     // cartão vazio parar de voltar sem ela precisar excluir nada
-    const sujos = Object.keys(coFornGrupo).filter(g => coGruposEncerrados.has(g));
+    // v4.219 — e junto sai o grupo que NUNCA teve item: até aqui a faxina só alcançava
+    // quem tinha virado pedido, então chave vazia antiga ficava para sempre. O que
+    // nasceu nas últimas duas horas é poupado, porque pode ser um orçamento que alguém
+    // acabou de abrir noutra janela e ainda está enchendo.
+    const DUAS_H = 2*60*60*1000, agora = Date.now();
+    const recente = g => {
+      const d = coGrupoCriado && coGrupoCriado[g];
+      const t = d ? Date.parse(d) : NaN;
+      return !isNaN(t) && (agora - t) < DUAS_H;
+    };
+    const vazios = Object.keys(coFornGrupo).filter(g =>
+      !comItem.has(g) && !(coFornGrupo[g]||[]).length && !recente(g));
+    const sujos = Object.keys(coFornGrupo).filter(g => coGruposEncerrados.has(g)).concat(vazios);
     if(sujos.length){
       for(const g of sujos){ delete coFornGrupo[g]; if(coGrupoCriado) delete coGrupoCriado[g]; }
       coTirarGrupoDoCabecalho(sujos);
+    }
+    // v4.219 — e as datas órfãs, que não viram cartão mas enchem o jsonb sem parar
+    if(coGruposCol && coGrupoCriado){
+      const orfas = Object.keys(coGrupoCriado).filter(g =>
+        !comItem.has(g) && !(coFornGrupo[g]||[]).length && !recente(g));
+      if(orfas.length){
+        for(const g of orfas) delete coGrupoCriado[g];
+        coTirarGrupoDoCabecalho(orfas);
+      }
     }
   }catch(e){ coGruposEncerrados = new Set(); }
   coAutoTxt = ''; coUltimoSalvo = null;   // v4.77 — baseline é definida logo abaixo, depois de montar coItens
@@ -7699,6 +7960,11 @@ async function coTirarGrupoDoCabecalho(gs){
 async function coPuxarAlerta(){
   try{
     if(!ccDados.length){ await acCarregar(); }
+    // v4.219 — para qual orçamento vai o que está sendo puxado
+    const aPuxar = ccDados.filter(r => ccGatilho(r).compra && !ccAndamento[r.material_id]
+                                       && !coItens.find(x=>x.material_id===r.material_id));
+    if(!aPuxar.length){ toast('Nenhum item novo a puxar.',''); return; }
+    if(!await coEscolherDestino(aPuxar.length)) return;
     coSnapshotUndo = JSON.stringify({ itens: coItens, forn: coFornGrupo });
     let add=0;
     for(const r of ccDados){
@@ -7741,6 +8007,7 @@ function coDesfazerPuxada(){
 async function coAddBusca(idx){
   const m=coBuscaRes[idx]; if(!m) return;
   if(coItens.find(x=>x.material_id===m.id)){ toast('Item já está na cotação.',''); return; }
+  if(!await coEscolherDestino(1)) return;   // v4.219 — para qual orçamento
   // v4.7 — antes marca e fornecedor padrão eram buscados no banco e jogados
   // fora, e o saldo entrava nulo. Agora tudo que o sistema sabe vem junto.
   let saldo = null;
@@ -8559,7 +8826,10 @@ function coRender(){
   if(coGruposCol===null) coGruposSondar();   // v4.140
   if(coGruposCol){                            // v4.140 — orçamento sem data própria passa a ter a partir de hoje
     let faltou = false;
-    for(const g of ordem) if(!coGrupoCriado[g]){ coGrupoCriado[g] = new Date().toISOString(); faltou = true; }
+    // v4.219 — data de nascimento só para orçamento que existe de verdade. Antes o
+    // render carimbava TODA chave do cabeçalho, inclusive as vazias, e `grupos_criado_em`
+    // só crescia: a cotação 45 chegou a 13 datas para 8 orçamentos.
+    for(const g of ordem) if(!coGrupoCriado[g] && coGrupoVale(g)){ coGrupoCriado[g] = new Date().toISOString(); faltou = true; }
     if(faltou) coSalvarGruposCriado();
   }
   for(const g of ordemVis){ html += coCardGrupo(g, porGrupo[g]||[]); }
@@ -9015,7 +9285,10 @@ async function coFecharGrupo(g){
       let pedidoId=null;
       // v4.19 — pedido é de UMA origem só: a junção automática no mesmo
       // fornecedor não pode puxar um pedido de higiene para dentro dos insumos
-      const exist = await sbFetch(`pedidos?select=id,condicao_pagamento,prazo_previsto&fornecedor_id=eq.${fid}&status=eq.EM_MONTAGEM${(await origemPronta())?'&origem=eq.INSUMO':''}&limit=1`);
+      // v4.219 — E DA MESMA COTAÇÃO. Faltava este filtro: pedido em montagem do mesmo
+      // fornecedor vindo de OUTRA cotação recebia os itens novos, e o `cotacao_id` do
+      // pedido continuava apontando para a cotação velha — comparativo de uma, itens de duas.
+      const exist = await sbFetch(`pedidos?select=id,condicao_pagamento,prazo_previsto&fornecedor_id=eq.${fid}&status=eq.EM_MONTAGEM${(await origemPronta())?'&origem=eq.INSUMO':''}${coCotacaoId?`&cotacao_id=eq.${coCotacaoId}`:'&cotacao_id=is.null'}&limit=1`);
       if(exist&&exist.length){
         pedidoId=exist[0].id;
         // pedido que já existia: preenche o que ainda estiver em branco com o combinado agora
@@ -9132,7 +9405,11 @@ async function coFecharGrupo(g){
         const mids = [...matsPorPedido[pidStr].mats];
         if(!mids.length) continue;
         try{
-          const marcados = await sbFetch(`cotacao_itens?cotacao_id=eq.${coCotacaoId}&material_id=in.(${mids.join(',')})&fechado=is.false`,
+          // v4.219 — E SÓ NESTE ORÇAMENTO. Sem o grupo no filtro, fechar um orçamento
+          // fechava o mesmo material nos OUTROS orçamentos da mesma cotação — que é
+          // exatamente como se compara fornecedor — e carimbava neles o pedido errado.
+          // (A tela de Higiene já filtrava por grupo; esta não.)
+          const marcados = await sbFetch(`cotacao_itens?cotacao_id=eq.${coCotacaoId}&material_id=in.(${mids.join(',')})&fechado=is.false${coFiltroGrupoUm(g)}`,
             'PATCH', { fechado:true, fechado_em:new Date().toISOString(), pedido_id: Number(pidStr) });
           marcadosTotal += (marcados||[]).length;
         }catch(e){
@@ -16393,10 +16670,11 @@ async function pnSimCalcular(){
     document.getElementById('pn-sim-res').innerHTML=pnSimResultado;
   }catch(e){ document.getElementById('pn-sim-res').innerHTML='<div class="pn-card"><div class="pn-empty" style="color:var(--vermelho)">Erro: '+e.message+'</div></div>'; }
 }
-function pnSimEnviarFaltas(){
+async function pnSimEnviarFaltas(){
   const faltas=window.pnSimFaltas||[];
   if(!faltas.length) return;
   if(!exigirSenhaCompras()) return;
+  if(!await coEscolherDestino(faltas.length)) return;   // v4.219 — para qual orçamento
   let n=0;
   for(const f of faltas){
     if(acEnviarParaCotacao(f.mid, true)){
