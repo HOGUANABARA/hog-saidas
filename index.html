@@ -467,7 +467,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.222 · retorno de conserto gravado errado se corrige na tela, devolvendo o saldo</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.223 · o orçamento do conserto vira documento, com versões, e a remessa é conferida contra ele</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -18818,6 +18818,19 @@ let ciEmprestadas = [];
 // dizia "na fila de aprovação" para sempre, e quem está no CC não sabia se já
 // podia liberar a oficina para executar.
 let ciPedidos = [], ciNotas = [];
+// v4.223 — o orçamento da oficina como DOCUMENTO: cabeçalho e versões (SQL 172).
+// O valor em vigor de cada peça continua em `manutencao_itens.valor_orcado`;
+// aqui ficam o número, a data, o total do papel, quantas peças ele cobra — e a
+// história, porque o 2026.001 da MAG veio em três versões no mesmo dia.
+let ciOrcs = [], ciOrcTab = null;
+async function ciOrcTabSondar(){
+  if(ciOrcTab !== null) return ciOrcTab;
+  try{ await sbFetch('conserto_orcamentos?select=id&limit=1'); ciOrcTab = true; }
+  catch(e){ ciOrcTab = false; }
+  return ciOrcTab;
+}
+function ciOrcVersoes(rid){ return ciOrcs.filter(o => o.remessa_id === rid).sort((a,b) => ciNum(b.versao) - ciNum(a.versao)); }
+function ciOrcVigente(rid){ const v = ciOrcVersoes(rid); return v.find(o => o.vigente) || v[0] || null; }
 
 function ciEsc(t){ return (typeof rmEsc === 'function') ? rmEsc(t) : String(t == null ? '' : t); }
 function ciQuem(){ return (typeof rmQuem === 'function') ? rmQuem() : ((typeof SESSAO !== 'undefined' && SESSAO && SESSAO.nome) || 'Equipe CC'); }
@@ -18886,6 +18899,13 @@ async function ciCarregar(){
                 + '&natureza=eq.SERVICO_MANUTENCAO&remessa_id=in.('+ids+')&order=id.desc&limit=200')) || [];
     } else { ciPedidos = []; ciNotas = []; }
   }catch(e){ ciPedidos = []; ciNotas = []; }
+  // v4.223 — os orçamentos, com todas as versões (o cartão mostra a vigente)
+  try{
+    const ids = ciRemessas.map(r => r.id).join(',');
+    ciOrcs = (ids && await ciOrcTabSondar())
+      ? (await sbFetch('conserto_orcamentos?select=*&remessa_id=in.('+ids+')&order=versao.desc&limit=300')) || []
+      : [];
+  }catch(e){ ciOrcs = []; }
   await ciSccSondar();   // v4.221 — a coluna do SQL 171 existe?
   if(!(typeof coFornecedores !== 'undefined' && coFornecedores && coFornecedores.length)){
     try{ coFornecedores = (await sbFetch('fornecedores?select=id,nome&order=nome.asc&limit=2000')) || []; }catch(e){}
@@ -19066,8 +19086,9 @@ function ciRenderConsertos(){
       </div>`;
     }).join('');
     return `<div class="rm-card">
-      <div class="rm-head roxo">🔧 Conserto · bloco ${ciEsc(r.numero_bloco||('#'+r.id))} · ${ciEsc(ciForn(r.fornecedor_id))}
+      <div class="rm-head roxo">🔧 Conserto · bloco ${ciEsc(r.numero_bloco||('#'+r.id))} · ${ciEsc(ciForn(r.fornecedor_id))} · 📅 ${ciQuando(r)}
         <span class="rm-count">${itens.length} peça(s)</span></div>
+      ${ciPlacar(r, itens)}
       ${linhas || '<div class="rm-empty">Sem peças nesta remessa.</div>'}
       <div style="padding:10px 14px;border-top:1px solid var(--cinza-2);display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         ${montagem?`<button class="rm-b" onclick="ciIncluirPecas(${r.id})" title="Acrescentar peça a esta remessa sem abrir outra">➕ Incluir peças</button>`:''}
@@ -19086,6 +19107,77 @@ function ciRenderConsertos(){
     </div>`;
   }).join('');
   box.innerHTML = cards;
+}
+
+// ═══ v4.223 — A DATA NA BARRA DO TÍTULO ═════════════════════════════════════
+// Ela, 30/11: "inclusive precisa ter visivel na barra do titulo a data". A data
+// não aparecia em canto nenhum do cartão, e com três remessas abertas do mesmo
+// fornecedor o que distinguia uma da outra era o número do bloco — que é a
+// referência da oficina e não diz quando foi.
+function ciQuando(r){
+  if(!r) return '—';
+  if(r.status !== 'MONTAGEM' && r.data_envio) return 'enviada ' + ciData(r.data_envio);
+  return (r.created_at ? 'aberta ' + ciData(r.created_at) : 'sem data');
+}
+
+// ═══ v4.223 — O PLACAR: A REMESSA BATE COM O ORÇAMENTO? ═════════════════════
+// Regra 1 dela: "separacao do material (deve ser exatamente a quantidade que
+// esta no orcamento) independente de dar conserto ou nao".
+//
+// ⚠️ "Independente de dar conserto ou não" é a parte que conta: peça sem
+// conserto É peça separada e conta no placar. Ela saiu do saldo no envio como
+// qualquer outra; o que muda é só o fim.
+//
+// Ninguém tinha visto que a remessa #2 saiu com 19 peças enquanto o orçamento
+// 2026.001 cobra 20 — desde julho — porque nada no sistema comparava as duas
+// colunas. É só isto que o placar faz.
+function ciPlacar(r, itens){
+  if(!ciOrcTab) return '';                    // sem o SQL 172 o cartão fica como era
+  const naRemessa = itens.reduce((s,i) => s + ciNum(i.qtd), 0);
+  const o = ciOrcVigente(r.id);
+  const cx = (fundo, borda, txt) =>
+    `<div style="padding:8px 14px;background:${fundo};border-bottom:1px solid ${borda};font-size:12.5px;line-height:1.5">${txt}</div>`;
+  if(!o){
+    // v4.223 — pode haver valor por peça lançado pelo caminho antigo, sem cabeçalho:
+    // dizer "não lançado" ali seria mentira, e some o motivo de não dar para conferir
+    const somaItens = itens.reduce((s,i) => s + ciNum(i.valor_orcado) * ciNum(i.qtd), 0);
+    if(somaItens > 0){
+      return cx('#FEF9E7','var(--cinza-2)',
+        `📋 <b>Valores lançados peça a peça (${ciMoney(somaItens)}), mas sem o cabeçalho do orçamento.</b>`
+      + `<div style="color:var(--cinza-4)">Sem o número, a data e <b>quantas peças o papel cobra</b>, não dá para conferir a separação — `
+      + `a remessa tem ${naRemessa}. Lance o orçamento de novo para registrar o cabeçalho; os valores já digitados vêm preenchidos.</div>`);
+    }
+    return cx('var(--cinza-1)','var(--cinza-2)',
+      `📋 <b>Orçamento ainda não lançado.</b> A remessa saiu com <b>${naRemessa} peça(s)</b> — quando o orçamento chegar, é contra ele que esta conta é conferida.`);
+  }
+  const versoes = ciOrcVersoes(r.id);
+  const cab = '📋 <b>Orçamento ' + ciEsc(o.numero || ('#'+o.id)) + '</b>'
+    + (o.data_orcamento ? ' · ' + ciData(o.data_orcamento) : '')
+    + (o.valor_total != null ? ' · <b>' + ciMoney(o.valor_total) + '</b>' : '')
+    + (versoes.length > 1 ? ' · versão ' + ciNum(o.versao) : '');
+  const noPapel = (o.qtd_pecas == null) ? null : ciNum(o.qtd_pecas);
+  let conta;
+  if(noPapel == null){
+    conta = `<div style="color:var(--cinza-4)">O orçamento não diz quantas peças cobra — sem isso não dá para conferir a separação. A remessa tem ${naRemessa}.</div>`;
+  } else if(noPapel === naRemessa){
+    conta = `<div style="color:var(--verde);font-weight:700">✓ bate: ${naRemessa} peça(s) no orçamento e ${naRemessa} na remessa.</div>`;
+  } else {
+    const d = naRemessa - noPapel;
+    const n = Math.abs(d);
+    conta = `<div style="color:var(--vermelho);font-weight:700">⚠ NÃO bate: o orçamento cobra ${noPapel} peça(s) e a remessa tem ${naRemessa} — `
+          + (d < 0 ? (n === 1 ? 'falta 1' : 'faltam ' + n) : (n === 1 ? 'sobra 1' : 'sobram ' + n))
+          + ' na remessa.</div>'
+          + '<div style="color:var(--cinza-4);font-size:11.5px">A separação tem de ser exatamente o que está no orçamento, com conserto ou sem.</div>';
+  }
+  // as versões anteriores ficam recolhidas: o que é longo não ocupa a tela
+  const hist = (versoes.length > 1)
+    ? `<details style="margin-top:4px"><summary style="cursor:pointer;font-size:11.5px;color:var(--cinza-4)">${versoes.length} versões deste orçamento</summary>`
+      + versoes.map(v => `<div style="font-size:11.5px;color:var(--cinza-4);padding-left:10px">`
+          + `versão ${ciNum(v.versao)}${v.vigente?' <b>(vale esta)</b>':''} · ${v.valor_total!=null?ciMoney(v.valor_total):'sem total'}`
+          + `${v.qtd_pecas!=null?' · '+ciNum(v.qtd_pecas)+' peça(s)':''} · lançada ${ciData(v.lancado_em)}${v.lancado_por?' por '+ciEsc(v.lancado_por):''}</div>`).join('')
+      + `</details>`
+    : '';
+  return cx('#F4F6F7','var(--cinza-2)', cab + conta + hist);
 }
 
 // ═══ v4.221 — O CARTÃO PASSA A SABER O QUE ACONTECEU DEPOIS ═════════════════
@@ -20031,8 +20123,35 @@ async function ciOrcamento(rid){
                      : 'Nenhuma peça em aberto nesta remessa.','erro');
     return;
   }
+  // ── v4.223 · PASSO 1: o cabeçalho, como está no papel ─────────────────────
+  // Em dois passos de propósito: com 13 peças, cabeçalho e valores na mesma
+  // caixa dariam 17 campos e uma barra de rolagem — e rolagem é game over.
+  const rem = ciRemessas.find(x => x.id === rid);
+  const antigo = ciOrcTab ? ciOrcVigente(rid) : null;
+  const naRemessa = ciItens.filter(i => i.remessa_id === rid).reduce((s,i) => s + ciNum(i.qtd), 0);
+  let cab = null;
+  if(ciOrcTab){
+    cab = await hogPergunta({
+      titulo: antigo ? 'Orçamento da oficina — nova versão' : 'Orçamento da oficina',
+      texto: 'Primeiro o que está no cabeçalho do papel; os valores por peça vêm na tela seguinte.'
+           + '\n\nA remessa saiu com ' + naRemessa + ' peça(s) — o nº de peças do orçamento é o que vai ser conferido contra isso.'
+           + (antigo ? '\n\n⚠ Já existe a versão ' + ciNum(antigo.versao) + ' deste orçamento'
+                       + (antigo.valor_total!=null ? ' (' + ciMoney(antigo.valor_total) + ')' : '')
+                       + '. Ela NÃO é apagada: entra uma versão nova e a anterior fica no histórico.' : ''),
+      campos: [
+        { id:'num',   rot:'Número do orçamento', tipo:'texto', valor: antigo ? (antigo.numero||'') : '',
+          placeholder:'ex.: 2026.002' },
+        { id:'data',  rot:'Data do orçamento', tipo:'data', valor: antigo && antigo.data_orcamento ? antigo.data_orcamento : ciHoje() },
+        { id:'qtd',   rot:'Quantas peças o orçamento cobra', tipo:'numero',
+          valor: antigo && antigo.qtd_pecas != null ? antigo.qtd_pecas : naRemessa },
+        { id:'total', rot:'Valor total do orçamento', tipo:'numero',
+          valor: antigo && antigo.valor_total != null ? antigo.valor_total : '' },
+      ], ok:'Continuar para os valores' });
+    if(!cab) return;
+  }
+  // ── PASSO 2: o valor de cada peça ─────────────────────────────────────────
   const r = await hogPergunta({
-    titulo: 'Orçamento da oficina',
+    titulo: 'Orçamento da oficina — valor por peça',
     texto: 'Valor por peça, como veio no orçamento. Vira o valor unitário da linha de aprovação.'
          + (scc.length ? '\n\n❌ Fora desta lista, sem conserto: '
              + scc.map(i => (ciPeca(i.peca_id)||{}).nome).join(' · ') : ''),
@@ -20047,9 +20166,32 @@ async function ciOrcamento(rid){
       const v = String(r['v'+i.id]).trim();
       if(v === '') continue;
       await sbFetch(`manutencao_itens?id=eq.${i.id}`,'PATCH',{ valor_orcado: ciNum(v), orcado_em: new Date().toISOString() });
+      i.valor_orcado = ciNum(v);   // para o retrato da versão sair com o que acabou de ser gravado
       n++;
     }
-    toast(n ? 'Orçamento gravado em ' + n + ' peça(s) ✓' : 'Nada preenchido.', n?'sucesso':'');
+    // ── v4.223 · a VERSÃO, com o retrato das peças ──────────────────────────
+    // Relançar não apaga: a anterior perde a vigência e fica no histórico. O
+    // 2026.001 da MAG veio em três versões no mesmo dia e o SCC mudou em cada uma.
+    if(ciOrcTab && cab){
+      const todas = ciItens.filter(i => i.remessa_id === rid);
+      const retrato = todas.map(i => ({
+        item_id: i.id, peca_id: i.peca_id, nome: (ciPeca(i.peca_id)||{}).nome || null,
+        qtd: ciNum(i.qtd), valor_orcado: i.valor_orcado == null ? null : ciNum(i.valor_orcado),
+        sem_conserto: !!i.sem_conserto }));
+      const prox = ciOrcVersoes(rid).reduce((m,o) => Math.max(m, ciNum(o.versao)), 0) + 1;
+      try{
+        await sbFetch('conserto_orcamentos?remessa_id=eq.'+rid+'&vigente=is.true','PATCH',{ vigente:false });
+        await sbFetch('conserto_orcamentos','POST',{
+          remessa_id: rid, versao: prox,
+          numero: String(cab.num||'').trim() || null,
+          data_orcamento: cab.data || null,
+          qtd_pecas: String(cab.qtd||'').trim() === '' ? null : ciNum(cab.qtd),
+          valor_total: String(cab.total||'').trim() === '' ? null : ciNum(cab.total),
+          vigente: true, linhas: retrato, lancado_por: ciQuem(),
+          observacao: 'Bloco ' + ((rem && rem.numero_bloco) || ('#'+rid)) + ' · ' + todas.length + ' linha(s) na remessa.' });
+      }catch(e){ toast('Os valores foram gravados, mas o cabeçalho do orçamento não: '+e.message,'erro'); }
+    }
+    toast(n ? 'Orçamento gravado em ' + n + ' peça(s) ✓' : 'Cabeçalho gravado — nenhum valor preenchido.', 'sucesso');
     ciCarregar();
   }catch(e){ toast('Erro: '+e.message,'erro'); }
 }
