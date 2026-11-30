@@ -467,7 +467,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.220 · o orçamento tem id próprio: fechar, excluir e renomear deixam de depender do nome</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.221 · o trilho do conserto inteiro: sem conserto no orçamento, aviso da aprovação e a nota da oficina</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -11389,6 +11389,21 @@ async function rcCarregar(){
       rcOrfas   = pend.filter(o => !o.pedido_id || !vivos.has(o.pedido_id));
       rcEmFluxo = pend.filter(o =>  o.pedido_id &&  vivos.has(o.pedido_id));
     }catch(e){ rcOrfas = []; rcEmFluxo = []; }
+    // ⚠️ v4.221 — CONSERTO DE INSTRUMENTAL NÃO ENTRA POR AQUI.
+    // Aprovado o pedido do conserto, as ordens dele ficam PENDENTE com
+    // `aprovado_pedido = true` e cairiam nesta lista — e o `rcDarEntrada` grava
+    // ENTRADA_COMPRA no estoque. Instrumental NÃO é material de consumo (§7): a
+    // peça volta da oficina pelo livro, não pelo saldo. A nota do conserto tem
+    // porta própria, em Instrumentais › Consertos (`ciLancarNota`), que registra
+    // o serviço sem encostar em `estoque.saldo`.
+    try{
+      const pedManut = (await sbFetch('pedidos?select=id&natureza=eq.SERVICO_MANUTENCAO&limit=300')) || [];
+      if(pedManut.length){
+        const semManut = new Set(pedManut.map(p => p.id));
+        rcOrdens = rcOrdens.filter(o => !semManut.has(o.pedido_id));
+        rcOrfas  = rcOrfas.filter(o  => !semManut.has(o.pedido_id));
+      }
+    }catch(e){ /* sem a coluna natureza, a lista fica como era */ }
     rcPausados = (await sbFetch(`ordens_compra?select=*&situacao=eq.${encodeURIComponent('NAO COMPRAR AGORA')}&order=id.desc&limit=30`)) || [];
     // v4.6 — notas salvas que ainda NÃO deram entrada no estoque
     try{ rcNfsSalvas = (await sbFetch('notas_fiscais?select=*,nf_itens(*)&confirmada=eq.false&order=id.desc&limit=50')) || []; }
@@ -18798,6 +18813,11 @@ async function rmCarregar(){
 let ciCaixas = [], ciPecas = [], ciTrat = [], ciRemessas = [], ciItens = [];
 let ciSemBanco = false, ciFiltro = 'TODAS', ciBusca = '', ciAbertas = {};
 let ciEmprestadas = [];
+// v4.221 — o que aconteceu com o conserto DEPOIS que ele saiu daqui: o pedido que
+// foi para a fila de aprovação e a nota que a oficina mandou. Sem isso o cartão
+// dizia "na fila de aprovação" para sempre, e quem está no CC não sabia se já
+// podia liberar a oficina para executar.
+let ciPedidos = [], ciNotas = [];
 
 function ciEsc(t){ return (typeof rmEsc === 'function') ? rmEsc(t) : String(t == null ? '' : t); }
 function ciQuem(){ return (typeof rmQuem === 'function') ? rmQuem() : ((typeof SESSAO !== 'undefined' && SESSAO && SESSAO.nome) || 'Equipe CC'); }
@@ -18854,6 +18874,19 @@ async function ciCarregar(){
       ? (await sbFetch(`manutencao_itens?select=*&remessa_id=in.(${ciRemessas.map(r=>r.id).join(',')})&order=id.asc&limit=1000`)) || []
       : [];
   }catch(e){ ciRemessas = []; ciItens = []; }
+  // v4.221 — o pedido que foi para a aprovação e a nota do conserto. Os dois são
+  // ligados pela remessa (`remessa_id`), que é o que o `ciEnviarAprovacao` grava.
+  // Falhar aqui não pode derrubar a tela: sem isso o cartão só perde o aviso.
+  try{
+    const ids = ciRemessas.map(r => r.id).join(',');
+    if(ids){
+      ciPedidos = (await sbFetch('pedidos?select=id,status,remessa_id,aprovado_por,aprovado_em'
+                + '&natureza=eq.SERVICO_MANUTENCAO&remessa_id=in.('+ids+')&order=id.desc&limit=200')) || [];
+      ciNotas = (await sbFetch('notas_fiscais?select=id,numero_nf,valor_total,data_emissao,remessa_id,status_pagamento'
+                + '&natureza=eq.SERVICO_MANUTENCAO&remessa_id=in.('+ids+')&order=id.desc&limit=200')) || [];
+    } else { ciPedidos = []; ciNotas = []; }
+  }catch(e){ ciPedidos = []; ciNotas = []; }
+  await ciSccSondar();   // v4.221 — a coluna do SQL 171 existe?
   if(!(typeof coFornecedores !== 'undefined' && coFornecedores && coFornecedores.length)){
     try{ coFornecedores = (await sbFetch('fornecedores?select=id,nome&order=nome.asc&limit=2000')) || []; }catch(e){}
   }
@@ -19000,24 +19033,33 @@ function ciRenderConsertos(){
   if(!vivas.length){ box.innerHTML = ''; return; }
   const cards = vivas.map(r => {
     const itens = ciItens.filter(i => i.remessa_id === r.id);
-    const orcado = itens.reduce((s,i) => s + ciNum(i.valor_orcado) * ciNum(i.qtd), 0);
-    const temOrc = itens.some(i => i.valor_orcado != null);
+    // v4.221 — peça sem conserto não entra no total: ela não vai ser consertada
+    const orcado = itens.reduce((s,i) => s + (ciScc(i) ? 0 : ciNum(i.valor_orcado) * ciNum(i.qtd)), 0);
+    const temOrc = itens.some(i => i.valor_orcado != null && !ciScc(i));
     const enviado = itens.some(i => i.ordem_id);
     const montagem = (r.status === 'MONTAGEM');
     const irmas = montagem ? ciIrmas(r).padrao.length : 0;
     const linhas = itens.map(i => {
       const p = ciPeca(i.peca_id), c = p ? ciCaixa(p.caixa_id) : null;
       const fechado = !!i.desfecho;
+      const scc = ciScc(i);
       const rotDesf = { OK:'✅ voltou consertada', TRANSFORMADA:'🔀 voltou como outra peça',
                         SEM_CONSERTO:'❌ sem conserto', PERDIDA:'❌ não voltou' }[i.desfecho] || '';
       return `<div class="ci-p" style="align-items:flex-start">
         <div style="flex:1">
           <b>${ciEsc(p ? p.nome : '#'+i.peca_id)}</b> · ${ciNum(i.qtd)} un ${ciDonoTag(c)}
           ${i.defeito?`<div class="ci-obs">${ciEsc(i.defeito)}</div>`:''}
-          ${i.valor_orcado!=null?`<div style="font-size:11.5px;color:var(--cinza-4)">orçado ${ciMoney(i.valor_orcado)} por peça · ${ciMoney(ciNum(i.valor_orcado)*ciNum(i.qtd))} no total</div>`:''}
+          ${scc&&!fechado?`<div style="font-size:11.5px;color:var(--vermelho);font-weight:700">❌ a oficina diz que não tem conserto — fora da aprovação, ainda esperando voltar</div>`:''}
+          ${(i.valor_orcado!=null&&!scc)?`<div style="font-size:11.5px;color:var(--cinza-4)">orçado ${ciMoney(i.valor_orcado)} por peça · ${ciMoney(ciNum(i.valor_orcado)*ciNum(i.qtd))} no total</div>`:''}
+          ${(i.valor!=null&&fechado)?`<div style="font-size:11.5px;color:var(--cinza-4)">cobrado ${ciMoney(i.valor)} por peça</div>`:''}
           ${fechado?`<div style="font-size:11.5px;color:var(--verde);font-weight:700">${rotDesf}${i.peca_destino_id?' → '+ciEsc(ciNomeCompleto(i.peca_destino_id)):''}</div>`:''}
         </div>
-        ${fechado?'':`<button class="rm-b claro" onclick="ciRetorno(${i.id})">Registrar retorno</button>`}
+        ${fechado?'':`<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+          ${ciSccCol?(scc
+            ? `<button class="rm-b claro" onclick="ciMarcarSemConserto(${i.id},false)" title="A oficina reviu: a peça tem conserto e volta para o orçamento">↩︎ Tem conserto</button>`
+            : `<button class="rm-b claro" onclick="ciMarcarSemConserto(${i.id},true)" title="O orçamento veio dizendo que esta peça não tem conserto (SCC)">❌ Sem conserto</button>`):''}
+          <button class="rm-b claro" onclick="ciRetorno(${i.id})">Registrar retorno</button>
+        </div>`}
       </div>`;
     }).join('');
     return `<div class="rm-card">
@@ -19035,11 +19077,164 @@ function ciRenderConsertos(){
         ${temOrc?`<b style="font-size:13px">Orçamento: ${ciMoney(orcado)}</b>`:'<span style="font-size:12px;color:var(--cinza-4)">Orçamento ainda não lançado</span>'}
         <button class="rm-b claro" onclick="ciOrcamento(${r.id})">${temOrc?'✎ Corrigir orçamento':'💰 Lançar orçamento'}</button>
         ${temOrc && !enviado?`<button class="rm-b laranja" onclick="ciEnviarAprovacao(${r.id})">🔏 Enviar para aprovação</button>`:''}
-        ${enviado?'<span style="font-size:12px;color:var(--verde);font-weight:700">🔏 na fila de aprovação de pedidos</span>':''}
+        ${ciAprovacaoAviso(r, enviado)}
       </div>
+      ${ciNotaRodape(r, itens)}
     </div>`;
   }).join('');
   box.innerHTML = cards;
+}
+
+// ═══ v4.221 — O CARTÃO PASSA A SABER O QUE ACONTECEU DEPOIS ═════════════════
+// Até aqui, mandado para a aprovação, o cartão dizia "na fila de aprovação de
+// pedidos" PARA SEMPRE — ele nunca lia de volta se o pedido foi aprovado. Quem
+// está no CC não sabia se já podia liberar a oficina para executar, e ia
+// perguntar no WhatsApp. O pedido é ligado pela remessa (`pedidos.remessa_id`),
+// gravado no `ciEnviarAprovacao`.
+function ciPedidoDa(r){
+  const ps = ciPedidos.filter(p => p.remessa_id === r.id);
+  return ps.find(p => p.status !== 'CANCELADO') || ps[0] || null;
+}
+function ciAprovado(r){
+  const p = ciPedidoDa(r);
+  return !!p && ['AGUARDANDO_ENTREGA','EM_CONFERENCIA','CONCLUIDO'].includes(p.status);
+}
+function ciAprovacaoAviso(r, enviado){
+  const p = ciPedidoDa(r);
+  const cx = (cor, txt) => `<span style="font-size:12px;color:${cor};font-weight:700">${txt}</span>`;
+  if(!p) return enviado ? cx('var(--verde)','🔏 na fila de aprovação de pedidos') : '';
+  const n = '#' + p.id;
+  if(p.status === 'AGUARDANDO_APROVACAO')
+    return cx('#B9770E','⏳ pedido ' + n + ' aguardando aprovação — a oficina ainda NÃO deve executar');
+  if(p.status === 'CANCELADO')
+    return cx('var(--vermelho)','🚫 pedido ' + n + ' cancelado — o conserto não foi aprovado');
+  if(p.status === 'EM_MONTAGEM')
+    return cx('#B9770E','↩︎ pedido ' + n + ' voltou para a montagem');
+  return cx('var(--verde)','✅ aprovado' + (p.aprovado_por ? ' por ' + ciEsc(p.aprovado_por) : '')
+          + (p.aprovado_em ? ' em ' + ciData(p.aprovado_em) : '') + ' — pode liberar a oficina');
+}
+
+// ═══ v4.221 — A NOTA DO CONSERTO ════════════════════════════════════════════
+// Não havia onde lançar: a esterilização e a lavanderia têm a sua, o conserto
+// não tinha, e por isso o que a oficina cobra não aparecia em custo nenhum (os
+// R$ 621,40 do orçamento 2026.002 da MAG, por exemplo).
+// ⚠️ INSTRUMENTAL NÃO É ESTOQUE DE CONSUMO (regra §7): esta nota NÃO gera
+// `ENTRADA_COMPRA` e não encosta em `estoque.saldo`. Ela registra o SERVIÇO —
+// é o mesmo desenho da nota de reprocessamento (`natureza SERVICO_MANUTENCAO`,
+// que o Painel já separa em Custos).
+function ciNotaRodape(r, itens){
+  const nfs = ciNotas.filter(n => n.remessa_id === r.id);
+  const jaVoltou = itens.some(i => i.desfecho);
+  const mostrar = jaVoltou || ciAprovado(r) || nfs.length;
+  if(!mostrar) return '';
+  const lista = nfs.map(n => `<span style="font-size:12px">🧾 NF <b>${ciEsc(n.numero_nf||'—')}</b> · ${ciMoney(n.valor_total)}`
+      + (n.data_emissao ? ' · ' + ciData(n.data_emissao) : '')
+      + (n.status_pagamento === 'PENDENTE_TRATATIVA'
+          ? ' · <b style="color:var(--vermelho)">travada para pagamento</b>' : '')
+      + '</span>').join(' &nbsp;·&nbsp; ');
+  return `<div style="padding:10px 14px;border-top:1px solid var(--cinza-2);display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    ${lista || '<span style="font-size:12px;color:var(--cinza-4)">Nota do conserto ainda não lançada</span>'}
+    <span style="flex:1"></span>
+    <button class="rm-b verde" onclick="ciLancarNota(${r.id})" title="Registra o que a oficina cobrou. Não dá entrada no estoque: instrumental não é material de consumo.">🧾 ${nfs.length?'Lançar outra nota':'Lançar a nota do conserto'}</button>
+  </div>`;
+}
+
+async function ciLancarNota(rid){
+  const r = ciRemessas.find(x => x.id === rid); if(!r) return;
+  const itens = ciItens.filter(i => i.remessa_id === rid);
+  if(!itens.length){ toast('Remessa sem peças.','erro'); return; }
+  // o que cobrar por peça: o que foi cobrado no retorno, senão o orçado.
+  // Peça sem conserto entra com o que estiver registrado — oficina que cobra
+  // avaliação põe o valor no retorno; a que não cobra deixa em branco.
+  const valDe = i => ciNum(i.valor != null ? i.valor : i.valor_orcado);
+  const sugerido = itens.reduce((s,i) => s + valDe(i) * ciNum(i.qtd), 0);
+  const naoVoltou = itens.filter(i => !i.desfecho);
+  const semValor  = itens.filter(i => valDe(i) <= 0 && !ciScc(i));
+
+  const resp = await hogPergunta({
+    titulo: 'Nota do conserto — ' + ciForn(r.fornecedor_id),
+    texto: 'Bloco ' + (r.numero_bloco || ('#'+rid)) + ' · ' + itens.length + ' peça(s).\n'
+         + (sugerido > 0 ? 'Pelo que está registrado peça a peça, a nota deveria somar ' + ciMoney(sugerido) + '.\n' : '')
+         + (semValor.length ? '⚠ Sem valor registrado: ' + semValor.map(i=>(ciPeca(i.peca_id)||{}).nome).join(' · ') + '\n' : '')
+         + 'Esta nota registra o SERVIÇO: ela não dá entrada no estoque.',
+    campos: [
+      { id:'num',  rot:'Número da nota', tipo:'texto', obrigatorio:true },
+      { id:'emi',  rot:'Emissão', tipo:'data', valor: ciHoje() },
+      { id:'venc', rot:'Vencimento (ou como foi pago)', tipo:'texto',
+        placeholder:'ex.: 10/12/2026 · ou "pago no ato"' },
+      { id:'tot',  rot:'Valor total da nota', tipo:'numero',
+        valor: sugerido > 0 ? sugerido.toFixed(2) : '', obrigatorio:true },
+    ], ok:'Lançar nota' });
+  if(!resp) return;
+
+  const numero = String(resp.num||'').trim();
+  const total  = ciNum(resp.tot);
+  if(total <= 0){ toast('Valor total da nota não pode ser zero.','erro'); return; }
+
+  // as travas — as mesmas da nota de reprocessamento: nota que cobra o que não
+  // voltou, ou mais do que foi orçado, entra TRAVADA para pagamento
+  const travas = [];
+  if(naoVoltou.length)
+    travas.push('a nota chegou antes de ' + naoVoltou.length + ' peça(s) voltar(em): '
+      + naoVoltou.map(i=>(ciPeca(i.peca_id)||{}).nome).join(' · '));
+  if(sugerido > 0 && total > sugerido + 0.01)
+    travas.push('cobra ' + ciMoney(total) + ' e o registrado peça a peça soma ' + ciMoney(sugerido));
+  const travado = travas.length > 0;
+
+  const ok = await hogConfirma({
+    titulo: travado ? 'Lançar a nota TRAVADA para pagamento?' : 'Lançar a nota ' + numero + '?',
+    texto: (travado
+      ? '⚠ ' + travas.join('\n⚠ ') + '\n\nA nota é registrada, mas fica TRAVADA para pagamento até o administrativo resolver.\n\n'
+      : 'Conferência bateu com o que está registrado peça a peça. ✓\n\n')
+      + ciForn(r.fornecedor_id) + ' · ' + ciMoney(total)
+      + '\n\nNão gera entrada de estoque: instrumental não é material de consumo.',
+    ok: travado ? 'Lançar assim mesmo' : 'Lançar nota' });
+  if(!ok) return;
+
+  try{
+    const nfArr = await sbFetch('notas_fiscais','POST',{
+      fornecedor_id: r.fornecedor_id || null,
+      numero_nf: numero,
+      data_emissao: resp.emi || null,
+      data_entrega: r.data_retorno || resp.emi || null,
+      valor_total: total,
+      natureza: 'SERVICO_MANUTENCAO',
+      remessa_id: rid,
+      confirmada: true,
+      status: 'ENTREGUE',
+      status_pagamento: travado ? 'PENDENTE_TRATATIVA' : 'LIBERADA',
+      motivo_tratativa: travado ? travas.join(' · ') : null,
+      vencimentos_obs: 'Conserto de instrumental — bloco ' + (r.numero_bloco || ('#'+rid))
+        + ' · ' + itens.length + ' peça(s). Não gera entrada de estoque: instrumental não é material de consumo.'
+        + (String(resp.venc||'').trim() ? ' | Pagamento: ' + String(resp.venc).trim() : ''),
+    });
+    const nfId = nfArr && nfArr[0] && nfArr[0].id;
+
+    // o valor cobrado fica na peça, onde ainda não havia
+    for(const i of itens){
+      if(i.valor == null && ciNum(i.valor_orcado) > 0){
+        try{ await sbFetch(`manutencao_itens?id=eq.${i.id}`,'PATCH',{ valor: ciNum(i.valor_orcado) }); }catch(e){}
+      }
+    }
+    // a ordem sai da fila do Receber NF — a entrada do conserto é esta, não aquela
+    const ordens = itens.map(i => i.ordem_id).filter(Boolean);
+    if(ordens.length){
+      try{ await sbFetch('ordens_compra?id=in.('+ordens.join(',')+')','PATCH',{ situacao:'NF EMITIDA' }); }catch(e){}
+    }
+    const ped = ciPedidoDa(r);
+    if(ped && ped.status !== 'CONCLUIDO' && ped.status !== 'CANCELADO'){
+      try{ await sbFetch('pedidos?id=eq.'+ped.id,'PATCH',{ status:'CONCLUIDO' }); }catch(e){}
+    }
+    // remessa encerrada só quando nada está em aberto
+    const patchR = {};
+    if(!r.nota_fiscal_id && nfId) patchR.nota_fiscal_id = nfId;
+    if(!naoVoltou.length) patchR.status = 'CONFERIDA';
+    if(Object.keys(patchR).length) await sbFetch(`remessas?id=eq.${rid}`,'PATCH',patchR);
+
+    toast(travado ? 'Nota ' + numero + ' registrada e TRAVADA para pagamento ⚠️'
+                  : 'Nota ' + numero + ' registrada ✓' + (naoVoltou.length?'':' — remessa encerrada.'),'sucesso');
+    ciCarregar();
+  }catch(e){ toast('Erro ao lançar a nota: '+e.message,'erro'); }
 }
 
 // ── a árvore de caixas ───────────────────────────────────────────────
@@ -19710,12 +19905,68 @@ async function ciEscolherPeca(titulo, somenteContadas){
 }
 
 // ── o orçamento da oficina ───────────────────────────────────────────
+// ═══ v4.221 — O ORÇAMENTO DIZ O QUE NÃO TEM CONSERTO ════════════════════════
+// Ela, 30/11: o trilho é "separação dos itens para orçamentos · retorno do
+// orçamento com os valores E INDICAÇÃO SE TEM OU NÃO CONSERTO · fechamento da
+// aprovação · recebimento dos itens e NF".
+//
+// O desfecho SEM_CONSERTO já existia, mas só no RETORNO — depois que a peça
+// volta. E a oficina avisa antes: o orçamento 2026.002 da MAG traz uma pinça de
+// ponto curva como **SCC, R$ 0,00**, junto com os preços das outras. Isso muda o
+// que se aprova, e não havia onde guardar.
+//
+// A marca é do ORÇAMENTO, não do retorno: a peça continua na oficina e vai voltar
+// — sem reparo. Quem fecha o caso segue sendo o `ciRetorno`.
+// Sem o SQL 171 a coluna não existe: `ciSccSondar` devolve falso, o botão some e
+// o resto do trilho funciona como antes.
+let ciSccCol = null;
+async function ciSccSondar(){
+  if(ciSccCol !== null) return ciSccCol;
+  try{ await sbFetch('manutencao_itens?select=sem_conserto&limit=1'); ciSccCol = true; }
+  catch(e){ ciSccCol = false; }
+  return ciSccCol;
+}
+function ciScc(i){ return !!(i && i.sem_conserto); }
+
+async function ciMarcarSemConserto(itemId, marcar){
+  const i = ciItens.find(x => x.id === itemId); if(!i) return;
+  const p = ciPeca(i.peca_id);
+  const nome = (p ? p.nome : 'a peça') + ' · ' + ciNum(i.qtd) + ' un';
+  const ok = await hogConfirma(marcar ? {
+    titulo: 'Sem conserto',
+    texto: nome + '\n\nA oficina informou no orçamento que esta peça NÃO tem conserto.\n\n'
+         + 'Ela fica fora do total e não vai para a aprovação — não se aprova o conserto de quem não tem conserto. '
+         + 'Mas continua aqui esperando o retorno: ela volta, sem reparo, e é no retorno que sai do saldo da caixa.',
+    ok:'Marcar sem conserto' } : {
+    titulo: 'Tem conserto, afinal',
+    texto: nome + '\n\nA peça volta a entrar no orçamento e na aprovação.',
+    ok:'Desfazer a marca' });
+  if(!ok) return;
+  try{
+    await sbFetch(`manutencao_itens?id=eq.${itemId}`,'PATCH',{
+      sem_conserto: !!marcar,
+      sem_conserto_em: marcar ? new Date().toISOString() : null,
+      ...(marcar ? { valor_orcado: 0 } : {}) });
+    toast(marcar ? 'Marcada como sem conserto ✓' : 'Marca desfeita ✓','sucesso');
+    ciCarregar();
+  }catch(e){ toast('Erro: '+e.message+' — rode o SQL 171.','erro'); }
+}
+
 async function ciOrcamento(rid){
-  const itens = ciItens.filter(i => i.remessa_id === rid && !i.desfecho);
-  if(!itens.length){ toast('Nenhuma peça em aberto nesta remessa.','erro'); return; }
+  const abertos = ciItens.filter(i => i.remessa_id === rid && !i.desfecho);
+  // v4.221 — peça marcada SCC não tem valor a lançar: ela sai da caixa de perguntas
+  const scc = abertos.filter(ciScc);
+  const itens = abertos.filter(i => !ciScc(i));
+  if(!itens.length){
+    toast(scc.length ? 'Todas as peças em aberto estão marcadas como SEM CONSERTO — não há valor a lançar.'
+                     : 'Nenhuma peça em aberto nesta remessa.','erro');
+    return;
+  }
   const r = await hogPergunta({
     titulo: 'Orçamento da oficina',
-    texto: 'Valor por peça, como veio no orçamento. Vira o valor unitário da linha de aprovação.',
+    texto: 'Valor por peça, como veio no orçamento. Vira o valor unitário da linha de aprovação.'
+         + (scc.length ? '\n\n❌ Fora desta lista, sem conserto: '
+             + scc.map(i => (ciPeca(i.peca_id)||{}).nome).join(' · ') : ''),
     campos: itens.map(i => ({ id:'v'+i.id, tipo:'numero',
       rot: (ciPeca(i.peca_id)||{}).nome + ' (' + ciNum(i.qtd) + ' un)',
       valor: i.valor_orcado == null ? '' : i.valor_orcado })),
@@ -19737,14 +19988,20 @@ async function ciOrcamento(rid){
 // ── vira pedido e entra na MESMA fila de aprovação das compras ───────
 async function ciEnviarAprovacao(rid){
   const rem = ciRemessas.find(x => x.id === rid);
-  const itens = ciItens.filter(i => i.remessa_id === rid && !i.desfecho && i.valor_orcado != null && !i.ordem_id);
+  // v4.221 — peça sem conserto NÃO vai para a aprovação: não se aprova o conserto
+  // de quem não tem conserto. Ela continua na remessa, esperando voltar.
+  const semCons = ciItens.filter(i => i.remessa_id === rid && !i.desfecho && ciScc(i));
+  const itens = ciItens.filter(i => i.remessa_id === rid && !i.desfecho && !ciScc(i) && i.valor_orcado != null && !i.ordem_id);
   if(!itens.length){ toast('Lance o orçamento antes — sem valor não há o que aprovar.','erro'); return; }
   const total = itens.reduce((s,i) => s + ciNum(i.valor_orcado) * ciNum(i.qtd), 0);
   const ok = await hogConfirma({
     titulo: 'Enviar para aprovação',
     texto: itens.length + ' peça(s) · ' + ciMoney(total) + '\n\n'
          + 'O conserto entra na mesma fila em que você aprova compra, com o mesmo total. '
-         + 'Enquanto não for aprovado, a oficina não deve executar.',
+         + 'Enquanto não for aprovado, a oficina não deve executar.'
+         + (semCons.length ? '\n\n❌ Fica de fora, sem conserto: '
+             + semCons.map(i => (ciPeca(i.peca_id)||{}).nome).join(' · ')
+             + '\nEssa(s) peça(s) continua(m) esperando o retorno.' : ''),
     ok:'Enviar' });
   if(!ok) return;
   try{
@@ -19776,7 +20033,9 @@ async function ciRetorno(itemId){
 
   const desfecho = await hogMenu({
     titulo: (p ? p.nome : 'Peça') + ' — ' + ciNum(i.qtd) + ' un',
-    texto: (c ? c.nome + ' · ' + ciDono(c) + '\n' : '') + (i.defeito || ''),
+    // v4.221 — se o orçamento já avisou que não tem conserto, a tela lembra aqui
+    texto: (c ? c.nome + ' · ' + ciDono(c) + '\n' : '') + (i.defeito || '')
+         + (ciScc(i) ? '\n\n❌ O orçamento já dizia que esta peça NÃO tem conserto.' : ''),
     opcoes: [
       { ico:'✅', rot:'Voltou consertada', desc:'volta para o saldo da caixa', valor:'OK' },
       { ico:'🔀', rot:'Voltou como outra peça', desc:'a pinça que vira outra quando tiram a ponta', valor:'TRANSFORMADA' },
