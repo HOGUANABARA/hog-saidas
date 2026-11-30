@@ -467,7 +467,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.221 · o trilho do conserto inteiro: sem conserto no orçamento, aviso da aprovação e a nota da oficina</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.222 · retorno de conserto gravado errado se corrige na tela, devolvendo o saldo</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -19054,7 +19054,10 @@ function ciRenderConsertos(){
           ${(i.valor!=null&&fechado)?`<div style="font-size:11.5px;color:var(--cinza-4)">cobrado ${ciMoney(i.valor)} por peça</div>`:''}
           ${fechado?`<div style="font-size:11.5px;color:var(--verde);font-weight:700">${rotDesf}${i.peca_destino_id?' → '+ciEsc(ciNomeCompleto(i.peca_destino_id)):''}</div>`:''}
         </div>
-        ${fechado?'':`<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+        ${fechado
+          // v4.222 — retorno gravado errado deixa de precisar de SQL
+          ? `<button class="rm-b claro" onclick="ciCorrigirRetorno(${i.id})" title="Desfaz este retorno, devolvendo o saldo que ele somou, e pergunta de novo">✎ Corrigir retorno</button>`
+          : `<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
           ${ciSccCol?(scc
             ? `<button class="rm-b claro" onclick="ciMarcarSemConserto(${i.id},false)" title="A oficina reviu: a peça tem conserto e volta para o orçamento">↩︎ Tem conserto</button>`
             : `<button class="rm-b claro" onclick="ciMarcarSemConserto(${i.id},true)" title="O orçamento veio dizendo que esta peça não tem conserto (SCC)">❌ Sem conserto</button>`):''}
@@ -19952,6 +19955,72 @@ async function ciMarcarSemConserto(itemId, marcar){
   }catch(e){ toast('Erro: '+e.message+' — rode o SQL 171.','erro'); }
 }
 
+// ═══ v4.222 — CORRIGIR UM RETORNO JÁ REGISTRADO ════════════════════════════
+// O `ciRetorno` só gravava a PRIMEIRA vez: errou o desfecho, só por SQL.
+// E errar aqui é fácil, porque "sem conserto" não quer dizer a mesma coisa em
+// toda oficina. A MAG, por e-mail (13 e 21/07/2026): "essa pinça tem alguns
+// dentinhos que são bem finos, e não é possível refazer eles. Se quiserem,
+// podemos retirar esses dentinhos, aí elas ficam lisas" · "uma das pinças
+// ultrata não foi possível fazer o conserto, mas deixamos as 2 pontas iguais
+// lisas. Demos baixa no valor do orçamento e estamos encaminhando novamente."
+// Ou seja: peça sem conserto volta LISA e vira OUTRA peça — é TRANSFORMADA, não
+// SEM_CONSERTO. Quem registrou o retorno antes de ler o e-mail acerta agora.
+//
+// ⚠️ O PERIGO AQUI É O SALDO. Desfazer tem de devolver exatamente o que o
+// `ciRetorno` somou: OK devolveu à própria peça, TRANSFORMADA à peça de destino,
+// e SEM_CONSERTO / PERDIDA não somaram nada (a peça saiu do saldo no ENVIO).
+// A marca `sem_conserto` NÃO é desfeita: ela é do ORÇAMENTO, e continua
+// verdadeira mesmo quando a peça volta lisa — é justamente o par que a MAG usa.
+async function ciCorrigirRetorno(itemId){
+  const i = ciItens.find(x => x.id === itemId);
+  if(!i || !i.desfecho) return;
+  const ROT = { OK:'voltou consertada', TRANSFORMADA:'voltou como outra peça',
+                SEM_CONSERTO:'sem conserto', PERDIDA:'não voltou' };
+  const p = ciPeca(i.peca_id);
+  // quanto o retorno anterior somou ao saldo, e em qual peça
+  const devolveu = (i.desfecho === 'OK' || i.desfecho === 'TRANSFORMADA') ? ciNum(i.qtd_retornada) : 0;
+  const alvoId = (i.desfecho === 'TRANSFORMADA') ? i.peca_destino_id : i.peca_id;
+  const alvo = ciPeca(alvoId);
+  const ok = await hogConfirma({
+    titulo: 'Corrigir o retorno',
+    texto: (p ? p.nome : 'Peça') + ' · ' + ciNum(i.qtd) + ' un\n\n'
+         + 'Registrado hoje como: ' + (ROT[i.desfecho] || i.desfecho)
+         + (i.peca_destino_id ? ' → ' + ciNomeCompleto(i.peca_destino_id) : '')
+         + (i.retornado_por ? ' (por ' + i.retornado_por + ')' : '') + '.\n\n'
+         + (devolveu > 0 && alvo
+             ? (ciNum(alvo.qtd) < devolveu
+                 ? '⚠ NÃO VAI DAR: o retorno somou ' + devolveu + ' un a "' + alvo.nome
+                   + '" e hoje há só ' + ciNum(alvo.qtd) + ' em casa — alguma saiu depois. Confira a caixa antes.\n\n'
+                 : 'Desfazer tira ' + devolveu + ' un de "' + alvo.nome + '", que o retorno tinha somado — o saldo volta a '
+                   + (ciNum(alvo.qtd) - devolveu) + '.\n\n')
+             : 'Este desfecho não somou nada ao saldo, então nada volta a ser tirado.\n\n')
+         + 'Em seguida a tela pergunta o retorno de novo.',
+    ok:'Desfazer e registrar de novo' });
+  if(!ok) return;
+  try{
+    if(devolveu > 0 && alvo && alvo.qtd != null){
+      const novo = ciNum(alvo.qtd) - devolveu;
+      if(novo < 0){
+        toast('Não dá para desfazer: "' + alvo.nome + '" tem ' + ciNum(alvo.qtd)
+            + ' em casa e o retorno somou ' + devolveu + '. Confira a caixa antes.','erro');
+        return;
+      }
+      await sbFetch(`instrumental_pecas?id=eq.${alvoId}`,'PATCH',{ qtd: novo });
+    }
+    await sbFetch(`manutencao_itens?id=eq.${itemId}`,'PATCH',{
+      desfecho: null, qtd_retornada: null, peca_destino_id: null,
+      retornado_em: null, retornado_por: null,
+      observacao: (i.observacao ? i.observacao + ' | ' : '')
+        + 'Retorno "' + (ROT[i.desfecho] || i.desfecho) + '" DESFEITO em '
+        + new Date().toLocaleDateString('pt-BR') + ' por ' + ciQuem()
+        + ' para ser registrado de novo'
+        + (devolveu > 0 && alvo ? ' (devolvidas ' + devolveu + ' un ao saldo de "' + alvo.nome + '")' : '') + '.' });
+    await ciCarregar();
+    toast('Retorno desfeito — registre de novo agora.','sucesso');
+    ciRetorno(itemId);
+  }catch(e){ toast('Erro ao desfazer: '+e.message,'erro'); }
+}
+
 async function ciOrcamento(rid){
   const abertos = ciItens.filter(i => i.remessa_id === rid && !i.desfecho);
   // v4.221 — peça marcada SCC não tem valor a lançar: ela sai da caixa de perguntas
@@ -20034,8 +20103,12 @@ async function ciRetorno(itemId){
   const desfecho = await hogMenu({
     titulo: (p ? p.nome : 'Peça') + ' — ' + ciNum(i.qtd) + ' un',
     // v4.221 — se o orçamento já avisou que não tem conserto, a tela lembra aqui
+    // v4.222 — e avisa que isso nem sempre é descarte: a MAG devolve a peça lisa,
+    // virando outra (e-mail de 21/07/2026). Sem conserto ≠ foi para o lixo.
     texto: (c ? c.nome + ' · ' + ciDono(c) + '\n' : '') + (i.defeito || '')
-         + (ciScc(i) ? '\n\n❌ O orçamento já dizia que esta peça NÃO tem conserto.' : ''),
+         + (ciScc(i) ? '\n\n❌ O orçamento já dizia que esta peça NÃO tem conserto.'
+                     + '\nIsso nem sempre é descarte: há oficina que devolve a peça lisa, virando OUTRA peça — '
+                     + 'nesse caso o certo é "Voltou como outra peça".' : ''),
     opcoes: [
       { ico:'✅', rot:'Voltou consertada', desc:'volta para o saldo da caixa', valor:'OK' },
       { ico:'🔀', rot:'Voltou como outra peça', desc:'a pinça que vira outra quando tiram a ponta', valor:'TRANSFORMADA' },
