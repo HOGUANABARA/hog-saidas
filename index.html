@@ -467,7 +467,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.219 · o orçamento pergunta para onde vai o item, e a bandeira da saída tem ação</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.220 · o orçamento tem id próprio: fechar, excluir e renomear deixam de depender do nome</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -7573,6 +7573,78 @@ function coFiltroGrupoUm(g){
     : '&grupo=eq.' + nome;
 }
 
+// ═══ v4.220 — O ORÇAMENTO PASSA A SER UMA COISA, COM ID PRÓPRIO ══════════════
+// Ela, 27/11: "a cotação amarra os orçamentos e eles são independentes" e, depois,
+// "faça a tabela de orçamentos com id próprio". O SQL 169 criou `orcamentos`
+// (id, cotacao_id, nome, fornecedores, criado_em, pedido_id) e
+// `cotacao_itens.orcamento_id`, e migrou os 65 grupos que existiam.
+//
+// A TELA CONTINUA FALANDO PELO NOME — `it.grupo` segue sendo a chave em memória,
+// e o nome é único por cotação (constraint no banco). O que mudou é que toda
+// GRAVAÇÃO passa pelo id: fechar, renomear, excluir e o cabeçalho de fornecedores.
+// A coluna de texto continua sendo escrita em paralelo, de propósito: uma aba
+// aberta antes desta versão tem de continuar funcionando.
+//
+// Sem a tabela (SQL 169 não rodou), `coOrcTab` fica falso e tudo volta a ser o
+// que era — a tela não pode quebrar por causa de um script que ninguém rodou.
+let coOrcTab = null;     // null = não sei ainda · true/false = a tabela existe?
+let coOrcs   = [];       // as linhas de `orcamentos` desta cotação
+
+async function coOrcSondar(){
+  if(coOrcTab !== null) return coOrcTab;
+  try{ await sbFetch('orcamentos?select=id&limit=1'); coOrcTab = true; }
+  catch(e){ coOrcTab = false; }
+  return coOrcTab;
+}
+function coOrcDe(nome){ return coOrcs.find(o => o.nome === nome) || null; }
+function coOrcIdDe(nome){ const o = coOrcDe(nome); return o ? o.id : null; }
+
+// v4.220 — o filtro de UM orçamento passa a ser o ID. O nome continua valendo em
+// paralelo: linha gravada por uma ABA VELHA (v4.219 ou anterior), aberta antes desta
+// versão, nasce com `orcamento_id` nulo e só tem o texto. Pegar as duas é o que impede
+// o item de ficar fora do carimbo e voltar para a lista depois de fechado.
+function coFiltroOrcUm(g){
+  const oid = coOrcIdDe(g);
+  if(!oid) return coFiltroGrupoUm(g);
+  const nome = encodeURIComponent(g);
+  const porNome = (g === 'Orçamento 1')
+    ? 'or(grupo.eq."' + nome + '",grupo.is.null)'
+    : 'grupo.eq."' + nome + '"';
+  return '&or=(orcamento_id.eq.' + oid + ',and(orcamento_id.is.null,' + porNome + '))';
+}
+
+async function coOrcCarregar(cotId){
+  coOrcs = [];
+  if(!cotId || !(await coOrcSondar())) return coOrcs;
+  try{ coOrcs = (await sbFetch('orcamentos?select=*&cotacao_id=eq.'+cotId+'&order=nome.asc')) || []; }
+  catch(e){ console.warn('carregar orçamentos:', e); coOrcs = []; }
+  return coOrcs;
+}
+
+// devolve o id do orçamento, criando a linha se ainda não existir
+async function coOrcGarantir(nome){
+  if(!nome || !coCotacaoId || !(await coOrcSondar())) return null;
+  const achado = coOrcDe(nome);
+  if(achado) return achado.id;
+  try{
+    const r = await sbFetch('orcamentos','POST',{
+      cotacao_id: coCotacaoId, nome: nome,
+      fornecedores: coFornGrupo[nome] || [],
+      criado_por: (SESSAO ? SESSAO.nome : null) });
+    const linha = Array.isArray(r) ? r[0] : r;
+    if(linha && linha.id){ coOrcs.push(linha); return linha.id; }
+  }catch(e){
+    // nome repetido (a constraint pegou): alguém criou pela outra janela — releia
+    try{
+      const r2 = await sbFetch('orcamentos?select=*&cotacao_id=eq.'+coCotacaoId
+                + '&nome=eq.'+encodeURIComponent(nome)+'&limit=1');
+      if(r2 && r2[0]){ coOrcs.push(r2[0]); return r2[0].id; }
+    }catch(e2){}
+    console.warn('criar orçamento "'+nome+'":', e);
+  }
+  return null;
+}
+
 // ═══ v4.219 — PARA QUAL ORÇAMENTO VAI O ITEM? ════════════════════════════════
 // Ela, 27/11: "quando vamos colocar itens para orçar, deve abrir a opção para definir
 // para qual orçamento vai, em QUALQUER caminho de inclusão de itens para comprar".
@@ -7651,6 +7723,26 @@ async function coSalvarCabecalho(){
     for(const g of coGruposEncerrados) delete fg[g];
   }catch(e){ fg = coFornGrupo; }
   await sbFetch('cotacoes?id=eq.'+coCotacaoId,'PATCH',{ fornecedores_grupo: fg });
+  // v4.220 — e os mesmos fornecedores vão para a LINHA de cada orçamento, que é
+  // onde eles passam a morar. O jsonb continua sendo escrito acima enquanto a
+  // transição durar: aba velha lê de lá. Se a tabela não existe (SQL 169 não
+  // rodou), `coOrcSondar` devolve falso e nada disso acontece.
+  if(await coOrcSondar()){
+    const alvos = coOrcFoco ? [coOrcFoco] : coGruposDaTela().filter(coGrupoVale);
+    for(const g of alvos){
+      if(coGruposExcluidos.has(g) || coGruposEncerrados.has(g)) continue;
+      const oid = await coOrcGarantir(g);
+      if(!oid) continue;
+      const lista = coFornGrupo[g] || [];
+      const o = coOrcDe(g);
+      // só grava quando mudou — é gravação automática, roda a cada 1,5 s de digitação
+      if(o && JSON.stringify(o.fornecedores || []) === JSON.stringify(lista)) continue;
+      try{
+        await sbFetch('orcamentos?id=eq.'+oid,'PATCH',{ fornecedores: lista });
+        if(o) o.fornecedores = lista;
+      }catch(e){ console.warn('fornecedores do orçamento "'+g+'":', e); }
+    }
+  }
 }
 
 function coAbrirJanela(g){
@@ -7710,10 +7802,22 @@ function coNovoGrupo(){
   coAtualizaLabelGrupo(); coRender();
   toast('Grupo "'+coGrupoAtual+'" ativo.','sucesso');
 }
-function coRenomearGrupo(g){
+async function coRenomearGrupo(g){
   const novo = prompt('Novo nome do grupo:', g);
   if(!novo||!novo.trim()||novo.trim()===g) return;
   const n = novo.trim();
+  // v4.220 — com id próprio, renomear é UM update. Antes era reescrever o texto
+  // linha por linha e torcer para o cabeçalho acompanhar.
+  const oid = coOrcIdDe(g);
+  if(oid){
+    try{
+      await sbFetch('orcamentos?id=eq.'+oid,'PATCH',{ nome: n });
+      const o = coOrcDe(g); if(o) o.nome = n;
+    }catch(e){
+      toast('Não consegui renomear no banco: '+e.message+' — já existe um orçamento com esse nome nesta cotação?','erro');
+      return;
+    }
+  }
   coItens.forEach(it=>{ if((it.grupo||'Orçamento 1')===g) it.grupo=n; });
   if(coFornGrupo[g]){ coFornGrupo[n]=coFornGrupo[g]; delete coFornGrupo[g]; }
   coGruposExcluidos.delete(n);   // v4.199 — renomear para um nome excluído antes o traz de volta
@@ -7791,6 +7895,19 @@ async function coAbrir(id){
   coFornGrupo = (cab && cab[0] && cab[0].fornecedores_grupo) || {};
   coCotInfo = (cab && cab[0]) ? { criado_em:cab[0].created_at, criado_por:cab[0].criado_por } : {};   // v4.70
   if(cab && cab[0] && 'grupos_criado_em' in cab[0]){ coGruposCol = true; coGrupoCriado = cab[0].grupos_criado_em || {}; }   // v4.140
+  // v4.220 — quem manda agora é a tabela `orcamentos`: o fornecedor e a data de
+  // nascimento saem dela, não mais dos dois jsonb do cabeçalho. Os jsonb continuam
+  // sendo escritos, para a aba velha; mas na LEITURA a tabela ganha.
+  await coOrcCarregar(id);
+  if(coOrcTab && coOrcs.length){
+    for(const o of coOrcs){
+      coFornGrupo[o.nome] = Array.isArray(o.fornecedores) ? o.fornecedores.slice() : [];
+      if(o.criado_em) coGrupoCriado[o.nome] = o.criado_em;
+    }
+    // chave que só existe no jsonb e não tem orçamento na tabela é resto do
+    // modelo antigo — o cartão vazio que ela apagava toda semana
+    for(const g of Object.keys(coFornGrupo)) if(!coOrcDe(g)) delete coFornGrupo[g];
+  }
   await coCarregarJaComprados(id);
   const its = await sbFetch(`cotacao_itens?select=*,cotacao_opcoes!cotacao_opcoes_cotacao_item_id_fkey(*)&cotacao_id=eq.${id}&fechado=is.false&order=id.asc`);
   coCotacaoId = id;
@@ -7842,7 +7959,8 @@ async function coAbrir(id){
   coItens = (its||[]).map(it=>({
     id: it.id, material_id: it.material_id, material_nome: it.material_nome,
     qtd_desejada: it.qtd_desejada, saldo: it.saldo_no_momento, minimo: it.estoque_minimo,
-    grupo: it.grupo || 'Orçamento 1', descricao_nf: it.descricao_nf || '',
+    grupo: it.grupo || 'Orçamento 1', orcamento_id: it.orcamento_id || null,   // v4.220
+    descricao_nf: it.descricao_nf || '',
     obs_produto: it.obs_produto || '', obs_interna: it.obs_interna || '',   // v4.116 (SQL 96)
     opcoes: (it.cotacao_opcoes||[]).sort((a,b)=>(a.slot||0)-(b.slot||0)).map(coOpMap)
   }));
@@ -8083,8 +8201,10 @@ async function coExcluirGrupo(g){
   // está mesmo vazio é o banco, e é lá que a exclusão precisa ficar gravada.
   if(coCotacaoId){
     try{
+      // v4.220 — a pergunta "está mesmo vazio?" passa pelo ID (com o nome de reserva,
+      // para a linha que uma aba velha gravou sem ele).
       const vivos = await sbFetch('cotacao_itens?select=id&cotacao_id=eq.'+coCotacaoId
-                  + '&grupo=eq.'+encodeURIComponent(g)
+                  + coFiltroOrcUm(g)
                   + '&fechado=is.false&pedido_id=is.null&limit=1');
       if(vivos && vivos.length){
         toast('O grupo "'+g+'" tem item aberto que esta janela não carregou — recarregue a cotação antes de excluir.','erro');
@@ -8099,6 +8219,21 @@ async function coExcluirGrupo(g){
         delete gc[g]; patch.grupos_criado_em = gc;
       }
       await sbFetch('cotacoes?id=eq.'+coCotacaoId,'PATCH',patch);
+      // v4.220 — e a LINHA do orçamento sai de vez. Enquanto ela ficasse no banco,
+      // o cartão voltaria na próxima abertura pela tabela, no lugar de voltar pelo
+      // jsonb — trocaríamos um zumbi por outro.
+      // ⚠️ O sbFetch não manda `Prefer` em DELETE: DELETE barrado pela permissão volta
+      // null SEM erro (armadilha da v4.166). Por isso a conferência por GET logo abaixo.
+      const oid = coOrcIdDe(g);
+      if(oid){
+        await sbFetch('orcamentos?id=eq.'+oid,'DELETE');
+        const sobrou = await sbFetch('orcamentos?select=id&id=eq.'+oid+'&limit=1');
+        if(sobrou && sobrou.length){
+          toast('Não consegui apagar o orçamento "'+g+'" no banco — ele voltaria na próxima abertura.','erro');
+          return;
+        }
+        coOrcs = coOrcs.filter(o => o.id !== oid);
+      }
     }catch(e){
       // melhor dizer que não deu do que sumir da tela e voltar amanhã
       toast('Não consegui excluir "'+g+'" no banco: '+e.message+' — ele voltaria na próxima abertura.','erro');
@@ -9205,10 +9340,16 @@ async function coSalvar(silencioso){
             + jaPedido.map(it=>it.material_nome+' → #'+coJaComprado[it.material_id].pedido).join(' · '), 'erro');
     }
     for(const it of coItens){
+      // v4.220 — a linha nasce já ligada ao orçamento pelo id; o texto vai junto
+      // enquanto a transição durar
+      const gNome = it.grupo || 'Orçamento 1';
+      const oid = await coOrcGarantir(gNome);
+      if(oid) it.orcamento_id = oid;
       const ins=await sbFetch('cotacao_itens','POST',{
         cotacao_id:coCotacaoId, material_id:it.material_id, material_nome:it.material_nome,
         qtd_desejada:it.qtd_desejada, saldo_no_momento:it.saldo, estoque_minimo:it.minimo,
-        grupo: it.grupo || 'Orçamento 1', descricao_nf: it.descricao_nf || null,
+        grupo: gNome, descricao_nf: it.descricao_nf || null,
+        ...(coOrcTab ? { orcamento_id: oid } : {}),
         ...(coObsCols ? { obs_produto: (it.obs_produto||'').trim()||null, obs_interna: (it.obs_interna||'').trim()||null } : {}) });
       const itemId=ins&&ins[0]&&ins[0].id;
       if(!itemId) throw new Error('o banco não devolveu o id da linha de "'+(it.material_nome||'item')+'"');
@@ -9387,6 +9528,19 @@ async function coFecharGrupo(g){
       coGruposEncerrados.add(g);
       if(coGrupoCriado) delete coGrupoCriado[g];
       coTirarGrupoDoCabecalho([g]);
+      // v4.220 — e o orçamento fica marcado como fechado, com o pedido que nasceu
+      // dele. A linha NÃO é apagada: orçamento fechado é histórico, é por ele que se
+      // sabe de onde veio o pedido. Com mais de um fornecedor, guarda o primeiro
+      // pedido; os outros estão nas ordens.
+      const oidF = coOrcIdDe(g);
+      const pidF = Object.keys(matsPorPedido)[0];
+      if(oidF){
+        try{
+          await sbFetch('orcamentos?id=eq.'+oidF,'PATCH',
+            { fechado_em: new Date().toISOString(), ...(pidF ? { pedido_id: Number(pidF) } : {}) });
+          const o = coOrcDe(g); if(o){ o.fechado_em = new Date().toISOString(); if(pidF) o.pedido_id = Number(pidF); }
+        }catch(e){ console.warn('carimbo do orçamento '+g+':', e); }
+      }
       if(coGrupoAtual===g) coGrupoAtual = coGruposDistintos()[0]||'Orçamento 1';
       coAtualizaLabelGrupo();
     }
@@ -9409,7 +9563,9 @@ async function coFecharGrupo(g){
           // fechava o mesmo material nos OUTROS orçamentos da mesma cotação — que é
           // exatamente como se compara fornecedor — e carimbava neles o pedido errado.
           // (A tela de Higiene já filtrava por grupo; esta não.)
-          const marcados = await sbFetch(`cotacao_itens?cotacao_id=eq.${coCotacaoId}&material_id=in.(${mids.join(',')})&fechado=is.false${coFiltroGrupoUm(g)}`,
+          // v4.220 — o filtro passou a ser o ID do orçamento (com o nome de reserva,
+          // para a linha que uma aba velha gravou sem ele).
+          const marcados = await sbFetch(`cotacao_itens?cotacao_id=eq.${coCotacaoId}&material_id=in.(${mids.join(',')})&fechado=is.false${coFiltroOrcUm(g)}`,
             'PATCH', { fechado:true, fechado_em:new Date().toISOString(), pedido_id: Number(pidStr) });
           marcadosTotal += (marcados||[]).length;
         }catch(e){
