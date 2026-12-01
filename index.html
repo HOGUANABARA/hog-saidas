@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.228 · a compra de LIO começa no orçamento, e a saída só depois da cirurgia lançada</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.229 · as três telas de LIO aparecem no menu</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -2346,6 +2346,11 @@ const ABAS_TODAS = ['alertas','painel','registro','diversas','aprovacao','remess
                     'instrumentais','comprar','cotacao','decisao','aprovarpedido','receber',
                     'inventario','historico','ocorrencias','usuarios',
                     'hig_inv','hig_comp','hig_orc','adm_orc','hig_rel','adm_inv','saida_hc',
+                    // v4.229 — sem estar AQUI a aba nasce invisível: é esta lista que o
+                    // aplicarPermissoes percorre para mostrar os itens `aba-restrita`,
+                    // nos três menus (lateral, barra de cima e celular). Foi o que
+                    // faltou nas três abas de LIO — elas existiam e ninguém as via.
+                    'lio_saida','lio_inv','lio_comp',
                     'sol_pedir','sol_sep','sol_ent','sol_compra','departamentos',
                     'man_pedir','man_acomp','man_vis','man_cus','man_fin','man_pag','man_prest','man_equip','man_contr'];
 
@@ -2376,6 +2381,10 @@ function aplicarPermissoes(){
     bd.style.background = perfilCor(SESSAO.perfil);
   }
   if (typeof hsAjustarGrupos === 'function') hsAjustarGrupos();
+  // v4.229 — a barra de cima espelha a lateral pelo data-ref, mas o espelho só
+  // corria no seu próprio tempo: depois de mudar a permissão, a barra ficava um
+  // passo atrás. Agora ela é acertada aqui, junto.
+  if (typeof mbSync === 'function') mbSync();
   if (SESSAO && typeof solAtualizarBadges === 'function') setTimeout(solAtualizarBadges, 1200);   // v4.103
 }
 // nome antigo mantido: o app inteiro chamava esta função
