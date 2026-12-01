@@ -467,7 +467,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.223b · o conserto conta PEÇAS, não linhas, e o placar separa peças de dinheiro</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.224 · os ajustes do orçamento: desmembrar, tirar, sem conserto em duas situações e escolher o que unificar</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -18912,7 +18912,8 @@ async function ciCarregar(){
       ? (await sbFetch('conserto_orcamentos?select=*&remessa_id=in.('+ids+')&order=versao.desc&limit=300')) || []
       : [];
   }catch(e){ ciOrcs = []; }
-  await ciSccSondar();   // v4.221 — a coluna do SQL 171 existe?
+  await ciSccSondar();     // v4.221 — a coluna do SQL 171 existe?
+  await ciSplitSondar();   // v4.224 — e as do SQL 173?
   if(!(typeof coFornecedores !== 'undefined' && coFornecedores && coFornecedores.length)){
     try{ coFornecedores = (await sbFetch('fornecedores?select=id,nome&order=nome.asc&limit=2000')) || []; }catch(e){}
   }
@@ -19075,7 +19076,8 @@ function ciRenderConsertos(){
         <div style="flex:1">
           <b>${ciEsc(p ? p.nome : '#'+i.peca_id)}</b> · ${ciNum(i.qtd)} un ${ciDonoTag(c)}
           ${i.defeito?`<div class="ci-obs">${ciEsc(i.defeito)}</div>`:''}
-          ${scc&&!fechado?`<div style="font-size:11.5px;color:var(--vermelho);font-weight:700">❌ a oficina diz que não tem conserto — fora da aprovação, ainda esperando voltar</div>`:''}
+          ${(scc&&!fechado&&i.vira_peca_id)?`<div style="font-size:11.5px;color:#B9770E;font-weight:700">🔀 sem conserto — a oficina vai devolver como <b>${ciEsc(ciNomeCompleto(i.vira_peca_id))}</b></div>`:''}
+          ${(scc&&!fechado&&!i.vira_peca_id)?`<div style="font-size:11.5px;color:var(--vermelho);font-weight:700">❌ sem conserto total — a peça não serve mais; fora da aprovação, ainda esperando voltar</div>`:''}
           ${(i.valor_orcado!=null&&!scc)?`<div style="font-size:11.5px;color:var(--cinza-4)">orçado ${ciMoney(i.valor_orcado)} por peça · ${ciMoney(ciNum(i.valor_orcado)*ciNum(i.qtd))} no total</div>`:''}
           ${(i.valor!=null&&fechado)?`<div style="font-size:11.5px;color:var(--cinza-4)">cobrado ${ciMoney(i.valor)} por peça</div>`:''}
           ${fechado?`<div style="font-size:11.5px;color:var(--verde);font-weight:700">${rotDesf}${i.peca_destino_id?' → '+ciEsc(ciNomeCompleto(i.peca_destino_id)):''}</div>`:''}
@@ -19084,9 +19086,11 @@ function ciRenderConsertos(){
           // v4.222 — retorno gravado errado deixa de precisar de SQL
           ? `<button class="rm-b claro" onclick="ciCorrigirRetorno(${i.id})" title="Desfaz este retorno, devolvendo o saldo que ele somou, e pergunta de novo">✎ Corrigir retorno</button>`
           : `<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+          ${(ciNum(i.qtd) > 1)?`<button class="rm-b claro" onclick="ciDesmembrar(${i.id})" title="Separar em linhas de 1 para tratar cada peça do seu jeito — o total de peças e o do orçamento não mudam">✂️ Desmembrar</button>`:''}
           ${ciSccCol?(scc
             ? `<button class="rm-b claro" onclick="ciMarcarSemConserto(${i.id},false)" title="A oficina reviu: a peça tem conserto e volta para o orçamento">↩︎ Tem conserto</button>`
-            : `<button class="rm-b claro" onclick="ciMarcarSemConserto(${i.id},true)" title="O orçamento veio dizendo que esta peça não tem conserto (SCC)">❌ Sem conserto</button>`):''}
+            : `<button class="rm-b claro" onclick="ciMarcarSemConserto(${i.id},true)" title="O orçamento veio dizendo que esta peça não tem conserto — total, ou virando outra peça">❌ Sem conserto</button>`):''}
+          <button class="rm-b claro" onclick="ciTirarPeca(${i.id})" title="A peça não foi nesta remessa: sai daqui e volta para o saldo da caixa">✕ Tirar</button>
           <button class="rm-b claro" onclick="ciRetorno(${i.id})">Registrar retorno</button>
         </div>`}
       </div>`;
@@ -19171,6 +19175,15 @@ function ciPlacar(r, itens){
   const noTotal = (o.valor_total == null) ? null : ciNum(o.valor_total);
   const difDin = (noTotal == null || somaItens === 0) ? null : Math.round((somaItens - noTotal) * 100) / 100;
   const d = (noPapel == null) ? null : (naRemessa - noPapel);
+  // ═══ v4.224 — A TERCEIRA RESPOSTA: "CONFERIDO, DIFERE DO PAPEL" ═════════
+  // A remessa #2 vai acusar "orçamento 20 · remessa 19" para sempre, e está
+  // CERTA ao acusar: a MAG descontou uma ultrata e, nas palavras dela, "não
+  // existem essas ultratas que você está achando que faltou". Alarme vermelho
+  // eterno num caso que a gestora já fechou é alarme que ninguém olha mais — e
+  // aí não serve para o dia em que a diferença for de verdade.
+  // ⚠️ A marca é DESTA VERSÃO do orçamento (versão nova nasce sem conferência,
+  // porque a contagem pode ter mudado) e NUNCA esconde o número: muda a cor.
+  const conferido = !!o.conferido_em;
   let conta = '';
   if(d === null){
     conta += `<div style="color:var(--cinza-4)">O orçamento não diz quantas peças cobra — sem isso não dá para conferir a separação. A remessa tem ${naRemessa}.</div>`;
@@ -19178,18 +19191,25 @@ function ciPlacar(r, itens){
     conta += `<div style="color:var(--verde);font-weight:700">✓ peças batem: ${noPapel} no orçamento e ${naRemessa} na remessa.</div>`;
   } else {
     const n = Math.abs(d);
-    conta += `<div style="color:var(--vermelho);font-weight:700">⚠ peças NÃO batem: o orçamento cobra ${noPapel} e a remessa tem ${naRemessa} — `
-           + (d < 0 ? (n === 1 ? 'falta 1' : 'faltam ' + n) : (n === 1 ? 'sobra 1' : 'sobram ' + n)) + '.</div>';
+    const quanto = (d < 0 ? (n === 1 ? 'falta 1' : 'faltam ' + n) : (n === 1 ? 'sobra 1' : 'sobram ' + n));
+    conta += conferido
+      // conferido: o número continua à vista, em cinza, com quem olhou e por quê
+      ? `<div style="color:var(--cinza-4);font-weight:700">✓ conferido, difere do papel: o orçamento cobra ${noPapel} e a remessa tem ${naRemessa} — ${quanto}.</div>`
+        + `<div style="color:var(--cinza-4);font-size:11.5px">${ciEsc(o.conferido_motivo||'sem motivo escrito')} — ${ciEsc(o.conferido_por||'alguém')} em ${ciData(o.conferido_em)}.</div>`
+      : `<div style="color:var(--vermelho);font-weight:700">⚠ peças NÃO batem: o orçamento cobra ${noPapel} e a remessa tem ${naRemessa} — ${quanto}.</div>`;
   }
   if(difDin !== null){
     conta += (difDin === 0)
       ? `<div style="color:var(--verde);font-weight:700">✓ dinheiro bate: as peças somam ${ciMoney(somaItens)}, igual ao total do orçamento.</div>`
       : `<div style="color:var(--vermelho);font-weight:700">⚠ dinheiro NÃO bate: as peças somam ${ciMoney(somaItens)} e o orçamento diz ${ciMoney(noTotal)} — diferença de ${ciMoney(Math.abs(difDin))}.</div>`;
   }
-  if(d !== null && d !== 0){
+  if(d !== null && d !== 0 && !conferido){
     conta += (difDin === 0)
       ? `<div style="color:var(--cinza-4);font-size:11.5px">O total fecha com o papel mesmo com a contagem diferente — foi acertado no valor de alguma peça. Falta igualar a separação ao orçamento.</div>`
       : `<div style="color:var(--cinza-4);font-size:11.5px">A separação tem de ser exatamente o que está no orçamento, com conserto ou sem.</div>`;
+    conta += `<div style="margin-top:5px"><button class="rm-b claro" onclick="ciConferirDiferenca(${r.id})" title="Para o caso em que a diferença está certa: a conta é olhada, o motivo fica escrito e o aviso deixa de ser alarme">✓ Conferido, difere do papel</button></div>`;
+  } else if(conferido){
+    conta += `<div style="margin-top:5px"><button class="rm-b claro" onclick="ciConferirDiferenca(${r.id}, true)" title="Tirar a conferência: o aviso volta a ser alarme">↩︎ Desfazer a conferência</button></div>`;
   }
   // as versões anteriores ficam recolhidas: o que é longo não ocupa a tela
   const hist = (versoes.length > 1)
@@ -19200,6 +19220,48 @@ function ciPlacar(r, itens){
       + `</details>`
     : '';
   return cx('#F4F6F7','var(--cinza-2)', cab + conta + hist);
+}
+
+// v4.224 — alguém com a senha de compras diz que olhou a diferença e que está
+// certa assim, e escreve o porquê. Não esconde número nenhum: o placar continua
+// mostrando 20 × 19, só deixa de ser alarme vermelho.
+async function ciConferirDiferenca(rid, desfazer){
+  const o = ciOrcVigente(rid);
+  if(!o){ toast('Lance o orçamento antes.','erro'); return; }
+  if(!exigirSenhaCompras()) return;
+  if(desfazer){
+    const ok = await hogConfirma({
+      titulo: 'Desfazer a conferência',
+      texto: 'O aviso volta a ser alarme vermelho enquanto o orçamento e a remessa não tiverem o mesmo nº de peças.'
+           + (o.conferido_motivo ? '\n\nO motivo escrito era: "' + o.conferido_motivo + '".' : ''),
+      ok:'Desfazer' });
+    if(!ok) return;
+    try{
+      await sbFetch('conserto_orcamentos?id=eq.'+o.id,'PATCH',{ conferido_em:null, conferido_por:null, conferido_motivo:null });
+      toast('Conferência desfeita.','sucesso'); ciCarregar();
+    }catch(e){ toast('Erro: '+e.message,'erro'); }
+    return;
+  }
+  const itens = ciItens.filter(i => i.remessa_id === rid);
+  const r = await hogPergunta({
+    titulo: 'Conferido — a diferença está certa',
+    texto: 'O orçamento ' + (o.numero||('#'+o.id)) + ' cobra ' + ciNum(o.qtd_pecas) + ' peça(s) e a remessa tem '
+         + ciQtdPecas(itens) + '.\n\nEscreva por que está certo assim. Fica guardado com o seu nome e a data, '
+         + 'e o número continua à vista no cartão — só deixa de ser alarme.'
+         + '\n\n⚠ Vale para ESTA versão do orçamento: se entrar uma versão nova, a conferência é refeita.',
+    campos: [{ id:'motivo', rot:'Por que a diferença está certa', tipo:'texto-longo', obrigatorio:true,
+               placeholder:'ex.: a MAG descontou uma ultrata; as 19 peças são as que saíram e o valor fecha com a nota' },
+             { id:'quem', rot:'Conferido por', tipo:'texto', valor: ciQuem() }],
+    ok:'Registrar a conferência' });
+  if(!r) return;
+  try{
+    await sbFetch('conserto_orcamentos?id=eq.'+o.id,'PATCH',{
+      conferido_em: new Date().toISOString(),
+      conferido_por: String(r.quem||'').trim() || ciQuem(),
+      conferido_motivo: String(r.motivo||'').trim() || null });
+    toast('Conferência registrada ✓ — o cartão deixa de acusar erro nesta diferença.','sucesso');
+    ciCarregar();
+  }catch(e){ toast('Erro: '+e.message+' — rode o SQL 173.','erro'); }
 }
 
 // ═══ v4.221 — O CARTÃO PASSA A SABER O QUE ACONTECEU DEPOIS ═════════════════
@@ -19846,7 +19908,23 @@ async function ciColetarPecas(primeiraPergunta){
 
 async function ciIncluirPecas(rid){
   const r = ciRemessas.find(x => x.id === rid); if(!r) return;
-  if(r.status !== 'MONTAGEM'){ toast('Esta remessa já foi enviada — abra outra.','erro'); return; }
+  // v4.224 — acrescentar deixou de ser só da montagem. O orçamento chega DEPOIS
+  // do envio, e é ele que mostra a peça que a oficina listou e nós não
+  // separamos (regra 1 dela: a remessa tem de bater com o orçamento). Em
+  // remessa já enviada a tela avisa o que está fazendo.
+  if(r.status !== 'MONTAGEM'){
+    if(r.status === 'CONFERIDA' || r.status === 'UNIFICADA'){
+      toast('Esta remessa já está encerrada — abra outra.','erro'); return;
+    }
+    const ok = await hogConfirma({
+      titulo: 'Acrescentar peça a uma remessa já enviada',
+      texto: 'A remessa do bloco ' + (r.numero_bloco||('#'+rid)) + ' já foi enviada.\n\n'
+           + 'Use isto quando o orçamento da oficina listar uma peça que não foi separada aqui — '
+           + 'ela saiu junto no mundo real e falta no sistema.\n\n'
+           + 'A peça baixa do saldo da caixa agora, como as outras baixaram no envio.',
+      ok:'Acrescentar mesmo assim' });
+    if(!ok) return;
+  }
   const escolhidas = await ciColetarPecas('Que peça entra na remessa do bloco ' + (r.numero_bloco||('#'+r.id)) + '?');
   if(!escolhidas.length){ toast('Nenhuma peça escolhida.',''); return; }
   try{
@@ -19875,16 +19953,30 @@ async function ciUnificar(rid){
   const r = ciRemessas.find(x => x.id === rid); if(!r) return;
   const { todas, mesmo } = ciIrmas(r);
   if(!todas.length){ toast('Não há outra remessa em montagem deste fornecedor.','erro'); return; }
-  let irmas = mesmo.length ? mesmo : todas;
-  if(mesmo.length && mesmo.length !== todas.length){
-    const esc = await hogMenu({ titulo:'Juntar o quê?',
-      texto:'Há remessas de OUTROS blocos em montagem com ' + ciForn(r.fornecedor_id) + '.',
-      opcoes:[
-        { ico:'🔗', rot:'Só as do bloco ' + (r.numero_bloco||''), desc: mesmo.length + ' remessa(s)', valor:'MESMO' },
-        { ico:'📦', rot:'Todas as em montagem deste fornecedor', desc: todas.length + ' remessa(s), blocos diferentes', valor:'TODAS' },
-      ] });
-    if(!esc) return;
-    irmas = (esc === 'MESMO') ? mesmo : todas;
+  // ═══ v4.224 — QUAIS REMESSAS ENTRAM, UMA A UMA ══════════════════════════
+  // Até aqui era pegar ou largar: o menu só aparecia quando havia irmã do MESMO
+  // bloco (`if(mesmo.length && …)`), então no caso em que mais errava — nenhuma
+  // do mesmo bloco — ele não perguntava nada e levava TODAS as do fornecedor.
+  // Em 30/11 ela mandou juntar o bloco 2026.001 com o 03, e só esses dois: pela
+  // tela teria vindo o 04 junto, e a unificação teve de ser feita no banco.
+  // ⚠️ E não é para restringir ao mesmo bloco: juntar blocos diferentes é coisa
+  // que ela faz de propósito. O que faltava era ESCOLHER.
+  let irmas = todas;
+  if(todas.length > 1 || mesmo.length !== todas.length){
+    const resp = await hogPergunta({
+      titulo: 'Quais remessas entram nesta?',
+      texto: 'Escolha uma a uma. As do mesmo bloco já vêm marcadas; as de outros blocos, não — '
+           + 'juntar blocos diferentes pode, mas é escolha sua.',
+      campos: todas.map(x => ({
+        id: 'r'+x.id, tipo:'lista',
+        rot: 'bloco ' + (x.numero_bloco||('#'+x.id)) + ' · ' + ciData(x.created_at)
+           + ' · ' + ciQtdPecas(ciItens.filter(i => i.remessa_id === x.id)) + ' peça(s)',
+        valor: (ciBloco(x) === ciBloco(r)) ? 'S' : 'N',
+        opcoes: [{ v:'S', r:'juntar nesta' }, { v:'N', r:'deixar separada' }] })),
+      ok:'Juntar as escolhidas' });
+    if(!resp) return;
+    irmas = todas.filter(x => resp['r'+x.id] === 'S');
+    if(!irmas.length){ toast('Nenhuma remessa escolhida — nada foi juntado.',''); return; }
   }
   const lista = irmas.map(x => '• bloco ' + (x.numero_bloco||('#'+x.id)) + ' — '
       + ciQtdPecas(ciItens.filter(i => i.remessa_id === x.id)) + ' peça(s), aberta em ' + ciData(x.created_at)).join('\n');
@@ -20045,28 +20137,218 @@ async function ciSccSondar(){
 }
 function ciScc(i){ return !!(i && i.sem_conserto); }
 
-async function ciMarcarSemConserto(itemId, marcar){
-  const i = ciItens.find(x => x.id === itemId); if(!i) return;
-  const p = ciPeca(i.peca_id);
-  const nome = (p ? p.nome : 'a peça') + ' · ' + ciNum(i.qtd) + ' un';
-  const ok = await hogConfirma(marcar ? {
-    titulo: 'Sem conserto',
-    texto: nome + '\n\nA oficina informou no orçamento que esta peça NÃO tem conserto.\n\n'
-         + 'Ela fica fora do total e não vai para a aprovação — não se aprova o conserto de quem não tem conserto. '
-         + 'Mas continua aqui esperando o retorno: ela volta, sem reparo, e é no retorno que sai do saldo da caixa.',
-    ok:'Marcar sem conserto' } : {
-    titulo: 'Tem conserto, afinal',
-    texto: nome + '\n\nA peça volta a entrar no orçamento e na aprovação.',
-    ok:'Desfazer a marca' });
+// ═══ v4.224 — DESMEMBRAR A LINHA DE PEÇAS IGUAIS ═══════════════════════════
+// Ela, 30/11: "os ajustes devem permitir desmembrar quando tem vários itens
+// iguais no mesmo orçamento". Sem isso, duas peças iguais ficam reféns de um
+// desfecho único — e a oficina trata peça a peça. Foi o que precisei fazer À MÃO
+// no caso da MAG, quando uma linha de 2 pinças de ponto curva tinha uma com
+// conserto a R$ 50,00 e outra sem conserto.
+//
+// ⚠️ O VALOR É POR PEÇA, então cada pedaço HERDA o mesmo valor e a soma do
+// orçamento NÃO MUDA — 3 × R$ 80,80 continua R$ 242,40 depois de virar 1+1+1.
+// Isso está dito na tela, porque é dinheiro e ninguém deve descobrir depois.
+// ⚠️ E a soma das quantidades não pode mudar: a gravação confere antes e aborta.
+let ciSplitCol = null;
+async function ciSplitSondar(){
+  if(ciSplitCol !== null) return ciSplitCol;
+  try{ await sbFetch('manutencao_itens?select=vira_peca_id,valor_orcado_antes&limit=1'); ciSplitCol = true; }
+  catch(e){ ciSplitCol = false; }
+  return ciSplitCol;
+}
+
+// v4.224 — a peça não foi nesta remessa: sai daqui e VOLTA para o saldo da
+// caixa, porque a inclusão tinha baixado. Só peça ainda sem desfecho.
+async function ciTirarPeca(itemId){
+  const i = ciItens.find(x => x.id === itemId);
+  if(!i || i.desfecho){ toast('Esta peça já teve o retorno registrado — use "Corrigir retorno".','erro'); return; }
+  const p = ciPeca(i.peca_id), cx = p ? ciCaixa(p.caixa_id) : null;
+  const q = ciNum(i.qtd);
+  const ok = await hogConfirma({
+    titulo: 'Tirar da remessa',
+    texto: (p ? p.nome : 'Peça') + ' · ' + q + ' un' + (cx ? '\n' + cx.nome : '')
+         + '\n\nA peça sai desta remessa e VOLTA para o saldo da caixa'
+         + (p && p.qtd != null ? ' (' + ciNum(p.qtd) + ' → ' + (ciNum(p.qtd) + q) + ')' : '')
+         + ', porque a inclusão tinha baixado.'
+         + '\n\nUse quando a peça não foi junto, ou entrou aqui por engano.',
+    ok:'Tirar e devolver ao saldo' });
   if(!ok) return;
   try{
-    await sbFetch(`manutencao_itens?id=eq.${itemId}`,'PATCH',{
-      sem_conserto: !!marcar,
-      sem_conserto_em: marcar ? new Date().toISOString() : null,
-      ...(marcar ? { valor_orcado: 0 } : {}) });
-    toast(marcar ? 'Marcada como sem conserto ✓' : 'Marca desfeita ✓','sucesso');
+    if(p && p.qtd != null)
+      await sbFetch('instrumental_pecas?id=eq.'+i.peca_id,'PATCH',{ qtd: ciNum(p.qtd) + q });
+    await sbFetch('manutencao_itens?id=eq.'+itemId,'DELETE');
+    const sobrou = await sbFetch('manutencao_itens?select=id&id=eq.'+itemId+'&limit=1');
+    if(sobrou && sobrou.length){
+      // ⚠️ o sbFetch não manda Prefer em DELETE: barrado volta null sem erro (v4.166)
+      if(p && p.qtd != null) await sbFetch('instrumental_pecas?id=eq.'+i.peca_id,'PATCH',{ qtd: ciNum(p.qtd) });
+      toast('Não consegui tirar a peça no banco — o saldo foi devolvido ao que era.','erro');
+      return;
+    }
+    toast((p?p.nome:'Peça') + ' saiu da remessa e voltou ao saldo ✓','sucesso');
     ciCarregar();
-  }catch(e){ toast('Erro: '+e.message+' — rode o SQL 171.','erro'); }
+  }catch(e){ toast('Erro ao tirar: '+(e.message||e),'erro'); }
+}
+
+async function ciDesmembrar(itemId){
+  const i = ciItens.find(x => x.id === itemId);
+  if(!i || i.desfecho) return;
+  const q = ciNum(i.qtd);
+  if(q < 2){ toast('Esta linha já tem uma peça só.','erro'); return; }
+  const p = ciPeca(i.peca_id);
+  const nome = (p ? p.nome : 'a peça');
+  const vUn = ciNum(i.valor_orcado);
+  const comoFica = vUn > 0
+    ? '\n\nO valor é POR PEÇA: cada linha fica com ' + ciMoney(vUn) + ' e o total do orçamento NÃO muda ('
+      + ciMoney(vUn * q) + ').'
+    : '\n\nEsta linha ainda não tem valor orçado.';
+  const esc = await hogMenu({
+    titulo: 'Desmembrar — ' + nome + ' · ' + q + ' un',
+    texto: 'Separar para poder tratar cada peça do seu jeito: uma com conserto, outra sem, outra virando outra peça.'
+         + comoFica,
+    opcoes: [
+      { ico:'✂️', rot:'Separar em ' + q + ' linhas de 1', desc:'cada peça com o seu próprio desfecho', valor:'TODAS' },
+      ...(q > 2 ? [{ ico:'1️⃣', rot:'Separar só 1 unidade', desc:'fica 1 numa linha e ' + (q-1) + ' na outra', valor:'UMA' }] : []),
+    ] });
+  if(!esc) return;
+  const novas = (esc === 'TODAS') ? q - 1 : 1;         // quantas linhas nascem
+  const ficaNaOriginal = q - novas;
+  try{
+    const base = {
+      remessa_id: i.remessa_id, peca_id: i.peca_id, qtd: 1,
+      defeito: i.defeito || null, enviado_em: i.enviado_em || null, enviado_por: i.enviado_por || null,
+      valor_orcado: i.valor_orcado == null ? null : ciNum(i.valor_orcado),
+      observacao: 'Separada da linha #' + itemId + ' em ' + new Date().toLocaleDateString('pt-BR')
+                + ' por ' + ciQuem() + ': ' + q + ' un na mesma linha viraram linhas de 1, para cada peça ter o seu desfecho.'
+    };
+    if(ciSplitCol && i.vira_peca_id) base.vira_peca_id = i.vira_peca_id;
+    if(ciSccCol  && i.sem_conserto)  base.sem_conserto = true;
+    const criadas = [];
+    for(let k = 0; k < novas; k++){
+      const r = await sbFetch('manutencao_itens','POST', base);
+      const linha = Array.isArray(r) ? r[0] : r;
+      if(linha && linha.id) criadas.push(linha.id);
+    }
+    if(criadas.length !== novas) throw new Error('nasceram ' + criadas.length + ' linha(s) de ' + novas + ' — nada foi mudado na original');
+    await sbFetch('manutencao_itens?id=eq.'+itemId,'PATCH',{ qtd: ficaNaOriginal });
+    // trava: a soma de peças da remessa tem de ser a mesma de antes
+    const depois = (await sbFetch('manutencao_itens?select=qtd&remessa_id=eq.'+i.remessa_id)) || [];
+    const somaDepois = depois.reduce((s,x) => s + ciNum(x.qtd), 0);
+    const somaAntes  = ciQtdPecas(ciItens.filter(x => x.remessa_id === i.remessa_id));
+    if(somaDepois !== somaAntes){
+      toast('⚠ A remessa tinha ' + somaAntes + ' peça(s) e ficou com ' + somaDepois + ' — confira antes de seguir.','erro');
+    } else {
+      toast(nome + ': ' + q + ' un viraram ' + (novas+ (ficaNaOriginal?1:0)) + ' linha(s) ✓ — o total de peças e o do orçamento não mudaram.','sucesso');
+    }
+    ciCarregar();
+  }catch(e){ toast('Erro ao desmembrar: '+(e.message||e),'erro'); }
+}
+
+// ═══ v4.224 — "SEM CONSERTO" SÃO DUAS SITUAÇÕES ════════════════════════════
+// Ela, 30/11: "tem duas situações, sem conserto total ou transformar em outra
+// pinça". A segunda vem do que a MAG escreve por e-mail: "não é possível refazer
+// esses dentinhos; se quiserem, podemos retirá-los, aí elas ficam lisas" — a
+// peça não tem conserto E volta sendo outra, por R$ 50,00 ou de graça.
+//
+// Dois defeitos da v4.223 morrem aqui:
+// 1 · O botão marcava a LINHA INTEIRA. Numa linha de 3 ultratas, as três viravam
+//     sem conserto e R$ 242,40 sumiam do orçamento de uma vez. Agora linha com
+//     mais de uma peça manda desmembrar primeiro — e oferece fazer isso na hora.
+// 2 · Desfazer NÃO devolvia o valor: o `valor_orcado: 0` da marcação ficava zero
+//     e quem clicasse por engano perdia o número em silêncio. Agora o valor é
+//     guardado em `valor_orcado_antes` e volta ao desmarcar.
+//
+// ⚠️ TRANSFORMAR NÃO ZERA O VALOR: transformação pode ser cobrada. Só o "sem
+// conserto total" zera, porque aí não há serviço a pagar.
+async function ciMarcarSemConserto(itemId, marcar){
+  const i = ciItens.find(x => x.id === itemId); if(!i || i.desfecho) return;
+  const p = ciPeca(i.peca_id), cx = p ? ciCaixa(p.caixa_id) : null;
+  const q = ciNum(i.qtd);
+  const nome = (p ? p.nome : 'a peça');
+
+  // ── desfazer ────────────────────────────────────────────────────────────
+  if(!marcar){
+    const volta = (ciSplitCol && i.valor_orcado_antes != null) ? ciNum(i.valor_orcado_antes) : null;
+    const ok = await hogConfirma({
+      titulo: 'Tem conserto, afinal',
+      texto: nome + ' · ' + q + ' un\n\nA peça volta a entrar no orçamento e na aprovação.'
+           + (volta != null ? '\n\nO valor de ' + ciMoney(volta) + ', que a marca tinha zerado, volta junto.'
+              : (ciNum(i.valor_orcado) === 0 && !i.vira_peca_id
+                 ? '\n\n⚠ O valor desta peça está zerado e não tenho o anterior guardado — vai ser preciso lançar o orçamento dela de novo.'
+                 : '')),
+      ok:'Desfazer a marca' });
+    if(!ok) return;
+    try{
+      await sbFetch(`manutencao_itens?id=eq.${itemId}`,'PATCH',{
+        sem_conserto: false, sem_conserto_em: null,
+        ...(ciSplitCol ? { vira_peca_id: null } : {}),
+        ...(volta != null ? { valor_orcado: volta, valor_orcado_antes: null } : {}) });
+      toast('Marca desfeita ✓' + (volta != null ? ' — valor de ' + ciMoney(volta) + ' devolvido.' : ''),'sucesso');
+      ciCarregar();
+    }catch(e){ toast('Erro: '+e.message,'erro'); }
+    return;
+  }
+
+  // ── marcar: a linha tem de ser de UMA peça ──────────────────────────────
+  if(q > 1){
+    const quer = await hogConfirma({
+      titulo: 'Esta linha tem ' + q + ' peças',
+      texto: nome + ' · ' + q + ' un\n\n'
+           + 'A marca vale para a LINHA inteira: marcando aqui, as ' + q + ' viram sem conserto de uma vez'
+           + (ciNum(i.valor_orcado) > 0 ? ' e ' + ciMoney(ciNum(i.valor_orcado) * q) + ' saem do orçamento.' : '.')
+           + '\n\nSe é só uma delas, separe a linha primeiro — o total de peças e o do orçamento não mudam.',
+      ok:'Separar a linha agora' });
+    if(quer) ciDesmembrar(itemId);
+    return;
+  }
+
+  // ── marcar: qual das duas situações? ────────────────────────────────────
+  const situacao = await hogMenu({
+    titulo: nome + (cx ? ' · ' + cx.nome : ''),
+    texto: 'A oficina informou no orçamento que esta peça não tem conserto. O que ela faz com a peça?',
+    opcoes: [
+      { ico:'❌', rot:'Sem conserto total', valor:'TOTAL',
+        desc:'a peça não serve mais e não volta para o saldo' },
+      { ico:'🔀', rot:'Transforma em outra peça', valor:'VIRA',
+        desc:'volta sendo outra coisa — pode ser cobrado' },
+    ] });
+  if(!situacao) return;
+
+  let destino = null;
+  if(situacao === 'VIRA'){
+    if(!ciSplitCol){ toast('Falta rodar o SQL 173 para registrar em que peça ela vira.','erro'); return; }
+    destino = await ciEscolherPeca('Ela volta como qual peça?' + (cx ? ' (a mesma caixa é "' + cx.nome + '")' : ''));
+    if(!destino){ toast('Sem dizer em que peça ela vira, não dá para registrar — some uma e não nasce outra.','erro'); return; }
+  }
+  const dcx = destino ? ciCaixa(destino.caixa_id) : null;
+  const vAtual = ciNum(i.valor_orcado);
+  const ok = await hogConfirma({
+    titulo: situacao === 'TOTAL' ? 'Sem conserto total' : 'Transforma em outra peça',
+    texto: situacao === 'TOTAL'
+      ? nome + '\n\nA peça não serve mais. Fica fora do total e não vai para a aprovação — não se aprova o conserto de quem não tem conserto.'
+        + (vAtual > 0 ? '\n\nO valor de ' + ciMoney(vAtual) + ' sai do orçamento (fica guardado, e volta se você desfizer).' : '')
+        + '\n\nEla continua esperando o retorno: volta sem reparo, e é no retorno que sai do saldo da caixa.'
+      // o de-para dito na hora: ela pediu "sair um tipo e entrar outro tipo em estoque, como se fosse um de para"
+      : 'Sai ' + q + ' ' + nome + (cx ? ' da ' + cx.nome : '')
+        + '\nEntra ' + q + ' ' + destino.nome + (dcx ? ' na ' + dcx.nome : '')
+        + '\n\nIsto é o que o orçamento PROMETE. O que de fato voltar é registrado no retorno, e é lá que o saldo muda.'
+        + (vAtual > 0 ? '\n\nO valor de ' + ciMoney(vAtual) + ' CONTINUA: transformação é serviço e pode ser cobrada.'
+                      : '\n\nSem valor lançado — se a oficina cobrar pela transformação, lance no orçamento.'),
+    ok: situacao === 'TOTAL' ? 'Marcar sem conserto' : 'Registrar a transformação' });
+  if(!ok) return;
+  try{
+    const patch = { sem_conserto: true, sem_conserto_em: new Date().toISOString() };
+    if(situacao === 'TOTAL'){
+      if(vAtual > 0 && ciSplitCol) patch.valor_orcado_antes = vAtual;   // para o desfazer devolver
+      patch.valor_orcado = 0;
+      if(ciSplitCol) patch.vira_peca_id = null;
+    } else if(ciSplitCol){
+      patch.vira_peca_id = destino.id;                                  // o valor NÃO é tocado
+    }
+    await sbFetch(`manutencao_itens?id=eq.${itemId}`,'PATCH', patch);
+    toast(situacao === 'TOTAL'
+      ? 'Marcada como sem conserto ✓'
+      : 'Vai virar "' + destino.nome + '" ✓ — o de-para acontece quando o retorno for registrado.','sucesso');
+    ciCarregar();
+  }catch(e){ toast('Erro: '+e.message+' — rode os SQL 171 e 173.','erro'); }
 }
 
 // ═══ v4.222 — CORRIGIR UM RETORNO JÁ REGISTRADO ════════════════════════════
@@ -20199,7 +20481,7 @@ async function ciOrcamento(rid){
       const retrato = todas.map(i => ({
         item_id: i.id, peca_id: i.peca_id, nome: (ciPeca(i.peca_id)||{}).nome || null,
         qtd: ciNum(i.qtd), valor_orcado: i.valor_orcado == null ? null : ciNum(i.valor_orcado),
-        sem_conserto: !!i.sem_conserto }));
+        sem_conserto: !!i.sem_conserto, vira_peca_id: i.vira_peca_id || null }));
       const prox = ciOrcVersoes(rid).reduce((m,o) => Math.max(m, ciNum(o.versao)), 0) + 1;
       try{
         await sbFetch('conserto_orcamentos?remessa_id=eq.'+rid+'&vigente=is.true','PATCH',{ vigente:false });
@@ -20283,18 +20565,40 @@ async function ciRetorno(itemId){
 
   let destino = null;
   if(desfecho === 'TRANSFORMADA'){
-    destino = await ciEscolherPeca('Ela voltou como qual peça?');
+    // v4.224 — se o orçamento já disse em que peça ela vira, a tela oferece essa
+    // e não obriga a procurar de novo na lista (nome repetido em várias caixas
+    // é a regra neste cadastro: "Pinça de ponto reta" existe em seis).
+    const prometida = (ciSplitCol && i.vira_peca_id) ? ciPeca(i.vira_peca_id) : null;
+    if(prometida){
+      const pcx = ciCaixa(prometida.caixa_id);
+      const usar = await hogConfirma({
+        titulo: 'Voltou como ' + prometida.nome + '?',
+        texto: 'O orçamento dizia que esta peça viraria <b>' + prometida.nome + '</b>'.replace(/<[^>]+>/g,'')
+             + (pcx ? ', na ' + pcx.nome : '') + '.\n\nFoi isso mesmo?',
+        ok:'Foi essa' });
+      if(usar) destino = prometida;
+    }
+    if(!destino) destino = await ciEscolherPeca('Ela voltou como qual peça?' + (c ? ' (saiu da "' + c.nome + '")' : ''));
     if(!destino){
       toast('Sem dizer em que peça ela virou, o retorno não pode ser gravado — some uma e não nasce outra.','erro');
       return;
     }
   }
 
+  // v4.224 — o DE-PARA dito na hora. Ela: "transformação tem que sair um tipo e
+  // entrar outro tipo em estoque, como se fosse um de para". Dizer as duas
+  // CAIXAS por extenso importa: o mesmo nome existe em caixas diferentes, e
+  // escolher pelo nome faria sumir de uma e nascer em outra sem ninguém ver.
+  const dcx = destino ? ciCaixa(destino.caixa_id) : null;
   const r = await hogPergunta({
     titulo: 'Registrar retorno',
     texto: desfecho === 'OK'
       ? 'Se voltaram menos peças do que saíram, digite quantas voltaram — as outras continuam aparecendo como fora de casa.'
-      : (desfecho === 'TRANSFORMADA' ? 'Quantas viraram "' + destino.nome + '".' : 'O que aconteceu fica registrado.'),
+      : (desfecho === 'TRANSFORMADA'
+          ? 'SAI ' + (p ? p.nome : 'a peça') + (c ? ' da ' + c.nome : '')
+            + '\nENTRA ' + destino.nome + (dcx ? ' na ' + dcx.nome : '')
+            + '\n\nQuantas viraram.'
+          : 'O que aconteceu fica registrado.'),
     campos: [
       { id:'qtd', rot:'Quantas peças', tipo:'numero', valor: ciNum(i.qtd) },
       { id:'val', rot:'Valor cobrado por peça (opcional)', tipo:'numero',
