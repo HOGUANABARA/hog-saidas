@@ -467,7 +467,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.224b · o Enviar para aprovação do conserto volta a funcionar</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.225 · a LIO sai do inventário do CC, e nasce a aba das peças que não voltaram</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -493,6 +493,7 @@ details[open] summary { margin-bottom: 6px; }
       <div class="mbi" data-ref="aba-btn-remessas" onclick="mbFechar();rmIrTipo('LAVANDERIA')">🧺 Lavanderia <span class="mb-badge"></span></div>
       <div class="mbi" data-ref="aba-btn-rem-oxido" onclick="mbFechar();rmIrTipo('ESTERILIZACAO')">☣️ Óxido de etileno <span class="mb-badge"></span></div>
       <div class="mbi" data-ref="aba-btn-cme-man" onclick="mbFechar();cmeIr('manutencao')">🔧 Manutenção de peças <span class="mb-badge"></span></div>
+      <div class="mbi" data-ref="aba-btn-cme-hist" onclick="mbFechar();cmeIr('historico')">🚫 Peças que não voltaram <span class="mb-badge"></span></div>
     </div>
   </div>
   <div class="mb-item">
@@ -595,6 +596,7 @@ details[open] summary { margin-bottom: 6px; }
         <div class="hs-item" id="aba-btn-remessas" onclick="rmIrTipo('LAVANDERIA')">🧺 Lavanderia <span id="badge-rem" style="background:#E67E22;color:white;border-radius:10px;padding:1px 7px;font-size:11px;margin-left:4px;display:none">0</span></div>
         <div class="hs-item aba-restrita" style="display:none" id="aba-btn-rem-oxido" onclick="rmIrTipo('ESTERILIZACAO')">☣️ Óxido de etileno</div>
         <div class="hs-item aba-restrita" style="display:none" id="aba-btn-cme-man" onclick="cmeIr('manutencao')">🔧 Manutenção de peças</div>
+        <div class="hs-item aba-restrita" style="display:none" id="aba-btn-cme-hist" onclick="cmeIr('historico')">🚫 Peças que não voltaram</div>
       </div>
     </div>
 
@@ -1634,6 +1636,7 @@ details[open] summary { margin-bottom: 6px; }
   <div id="ci-tratativas"></div>
   <div id="ci-emprestadas"></div>
   <div id="ci-consertos"></div>
+  <div id="ci-historico"></div>
   <div id="ci-caixas"></div>
 
 </div>
@@ -2266,7 +2269,7 @@ function aplicarPermissoes(){
   // v4.113 — o Óxido de etileno ficava visível para todo perfil (sem trava de permissão)
   { const ox = document.getElementById('aba-btn-rem-oxido');
     if (ox) ox.style.display = podeAba('remessas') ? '' : 'none'; }
-  ['aba-btn-cme-inv','aba-btn-cme-man','aba-btn-cme-orc'].forEach(function(id){
+  ['aba-btn-cme-inv','aba-btn-cme-man','aba-btn-cme-orc','aba-btn-cme-hist'].forEach(function(id){
     const b = document.getElementById(id);
     if (b) b.style.display = podeAba('instrumentais') ? '' : 'none';
   });
@@ -13254,6 +13257,20 @@ let invMaterialSelecionado = null;
 let invPendentesImport = [];  // por MATERIAL: [{material_id, nome, contagemTotal, saldoGeral, delta, incluir, locais:[{local_id, localNome, contagem}]}]
 let invContagensPorLocal = []; // todas as contagens lidas da planilha: [{material_id, local_id, localNome, nome, contagem}] — vira a foto por local + inventario_itens
 
+// ═══ v4.225 — A LIO SAI DO INVENTÁRIO DO CC ════════════════════════════════
+// Ela, 01/12/2026: "lio precisa ser um local separado e abrir nas saidas um
+// inventario separado, nao sera feito junto com o CC".
+// O ESTOQUE LIO é `tipo='fisico'`, então aparecia como mais um cartão de
+// prateleira na contagem do CC e entrava na planilha — e a planilha dele ainda
+// saía com o catálogo inteiro (490 itens), porque não há chave para ele em
+// ITENS_POR_LOCAL. Medido no banco em 01/12: o local 12 é **100% LIO** (124
+// linhas, 210 lentes) e guarda **todas** as 124 lentes do cadastro. Então o
+// recorte é o próprio local — não precisa de regra por nome de material.
+// A contagem de LIO passa a ter menu e inventário próprios (a construir).
+const INV_LOCAL_LIO = 'ESTOQUE LIO';
+function invEhLio(l){ return normNome((l && l.nome) || '') === normNome(INV_LOCAL_LIO); }
+function invLocalDoCC(l){ return (l.tipo||'fisico')!=='virtual' && !invEhLio(l); }
+
 async function invCarregar(){
   if(!invLocais.length){
     // v4.152 — o tipo vem junto: sem ele o ivLocaisFisicos tratava ESTOQUE GERAL e
@@ -13263,7 +13280,7 @@ async function invCarregar(){
     const selExport = document.getElementById('inv-export-local');
     for(const l of invLocais){
       selAjuste.innerHTML += `<option value="${l.id}">${l.nome}</option>`;
-      if((l.tipo||'fisico')!=='virtual') selExport.innerHTML += `<option value="${l.id}">${l.nome}</option>`;
+      if(invLocalDoCC(l)) selExport.innerHTML += `<option value="${l.id}">${l.nome}</option>`;   // v4.225 — a LIO tem inventário próprio
     }
   }
   if(!coFornecedores.length){
@@ -13393,7 +13410,7 @@ async function invExportar(){
   try{
     const localId = document.getElementById('inv-export-local').value;
     const locaisAlvo = (localId ? invLocais.filter(l=>String(l.id)===localId) : invLocais)
-      .filter(l=>(l.tipo||'fisico')!=='virtual');   // v4.152 — local virtual não se conta
+      .filter(invLocalDoCC);   // v4.152 — local virtual não se conta · v4.225 — e a LIO conta à parte
 
     // v4.52d — a planilha do CC é SÓ do centro cirúrgico: higiene, copa e
     // escritório têm inventário próprio e ficam fora (regra da gestão, 02/09).
@@ -17580,7 +17597,8 @@ async function ivCarregar(){
   }catch(e){ box.innerHTML='<div style="text-align:center;padding:20px;color:var(--vermelho)">Erro: '+e.message+'<br><span style="font-size:11px">Rode o inventario_v4.sql no Supabase.</span></div>'; }
 }
 
-function ivLocaisFisicos(){ return invLocais.filter(l=>(l.tipo||'fisico')!=='virtual'); }
+// v4.225 — os cartões da contagem são os locais do CC: a LIO tem inventário próprio
+function ivLocaisFisicos(){ return invLocais.filter(invLocalDoCC); }
 
 function ivRender(){
   const box=document.getElementById('iv-painel'); if(!box) return;
@@ -19220,6 +19238,180 @@ function ciPlacar(r, itens){
       + `</details>`
     : '';
   return cx('#F4F6F7','var(--cinza-2)', cab + conta + hist);
+}
+
+// ═══ v4.225 — AS PEÇAS QUE NÃO VOLTARAM PARA O CME ═════════════════════════
+// Ela, 01/12: "crie uma aba de historico para pecas que nao voltaram para o CME
+// por quebrado ou se transformou em outra peca".
+//
+// É a pergunta que o livro não respondia: **onde foram parar as peças que
+// sumiram do inventário**. Elas saem do saldo no ENVIO e, nestes dois desfechos,
+// nunca voltam — então o saldo de hoje está certo e a peça simplesmente não está
+// em lugar nenhum, a não ser que alguém se lembre. Agora está escrito.
+//
+// As duas situações são as que ela definiu em 30/11:
+//   · 🚫 descartada — SEM_CONSERTO (não serve mais) ou PERDIDA (ficou na oficina);
+//   · 🔁 virou outra — TRANSFORMADA, com a peça de destino e a caixa dela.
+//
+// Fonte: `manutencao_itens` com desfecho nesses valores. Nenhuma tabela nova —
+// o de-para já estava gravado desde sempre, só não havia onde lê-lo.
+let ciHist = [], ciHistPer = 'TUDO', ciHistTipo = 'TUDO', ciHistCaixa = 'TUDO';
+
+async function ciHistCarregar(){
+  const box = document.getElementById('ci-historico'); if(!box) return;
+  box.innerHTML = '<div class="rm-card"><div class="rm-empty">Carregando…</div></div>';
+  try{
+    ciHist = (await sbFetch('manutencao_itens?select=*'
+      + '&desfecho=in.(SEM_CONSERTO,PERDIDA,TRANSFORMADA)'
+      + '&order=retornado_em.desc&limit=500')) || [];
+  }catch(e){
+    box.innerHTML = '<div class="rm-card"><div class="rm-empty" style="color:var(--vermelho)">Erro ao carregar: '+ciEsc(e.message)+'</div></div>';
+    return;
+  }
+  ciHistRender();
+}
+
+function ciHistDias(i){
+  if(!i.retornado_em) return null;
+  return Math.floor((Date.now() - new Date(i.retornado_em).getTime()) / 86400000);
+}
+function ciHistPassa(i){
+  if(ciHistTipo === 'FORA'   && i.desfecho === 'TRANSFORMADA') return false;
+  if(ciHistTipo === 'VIROU'  && i.desfecho !== 'TRANSFORMADA') return false;
+  const d = ciHistDias(i);
+  if(ciHistPer !== 'TUDO' && d !== null && d > Number(ciHistPer)) return false;
+  if(ciHistCaixa !== 'TUDO'){
+    const p = ciPeca(i.peca_id);
+    if(!p || String(p.caixa_id) !== String(ciHistCaixa)) return false;
+  }
+  return true;
+}
+function ciHistSet(k, v){
+  if(k === 'per') ciHistPer = v; else if(k === 'tipo') ciHistTipo = v; else ciHistCaixa = v;
+  ciHistRender();
+}
+
+function ciHistRender(){
+  const box = document.getElementById('ci-historico'); if(!box) return;
+  const vis = ciHist.filter(ciHistPassa);
+  const nFora  = ciHist.filter(i => i.desfecho !== 'TRANSFORMADA').length;
+  const nVirou = ciHist.filter(i => i.desfecho === 'TRANSFORMADA').length;
+  const chip = (k, v, rot, atual) =>
+    `<button class="rm-chip ${atual===v?'on':''}" onclick="ciHistSet('${k}','${v}')">${rot}</button>`;
+  // as caixas que aparecem no histórico, para o filtro não listar as 60 do cadastro
+  const caixasHist = [...new Set(ciHist.map(i => { const p = ciPeca(i.peca_id); return p ? p.caixa_id : null; }).filter(Boolean))]
+    .map(id => ciCaixa(id)).filter(Boolean).sort((a,b) => a.nome.localeCompare(b.nome,'pt-BR'));
+
+  const linhas = vis.map(i => {
+    const p = ciPeca(i.peca_id), c = p ? ciCaixa(p.caixa_id) : null;
+    const virou = i.peca_destino_id ? ciPeca(i.peca_destino_id) : null;
+    const cvirou = virou ? ciCaixa(virou.caixa_id) : null;
+    const transf = (i.desfecho === 'TRANSFORMADA');
+    const rem = ciRemessas.find(r => r.id === i.remessa_id);
+    const qtd = ciNum(i.qtd_retornada) || ciNum(i.qtd);
+    const tag = transf
+      ? '<span class="tag" style="background:#FDEBD0;color:#B9770E">🔁 virou outra</span>'
+      : (i.desfecho === 'PERDIDA'
+          ? '<span class="tag" style="background:#FADBD8;color:var(--vermelho)">🚫 não voltou</span>'
+          : '<span class="tag" style="background:#FADBD8;color:var(--vermelho)">🚫 descartada</span>');
+    return `<tr>
+      <td style="white-space:nowrap">${i.retornado_em ? ciData(i.retornado_em) : '—'}</td>
+      <td><b>${ciEsc(p ? p.nome : '#'+i.peca_id)}</b> · ${qtd} un
+          <div style="font-size:11px;color:var(--cinza-4)">${ciEsc(c ? c.nome : 'caixa ?')}${c?' · '+ciEsc(ciDono(c)):''}</div></td>
+      <td>${tag}</td>
+      <td>${virou
+            ? '<b>'+ciEsc(virou.nome)+'</b><div style="font-size:11px;color:var(--cinza-4)">'+ciEsc(cvirou?cvirou.nome:'')+'</div>'
+            : '<span style="color:var(--cinza-4)">—</span>'}</td>
+      <td style="white-space:nowrap">${rem ? 'bloco '+ciEsc(rem.numero_bloco||('#'+rem.id)) : '—'}
+          <div style="font-size:11px;color:var(--cinza-4)">${ciEsc(ciForn(rem?rem.fornecedor_id:null))}</div></td>
+      <td style="text-align:right;white-space:nowrap">${i.valor_orcado!=null?ciMoney(i.valor_orcado):'—'}</td>
+      <td style="font-size:11.5px">${ciEsc(i.retornado_por||'—')}</td>
+      <td>${i.observacao
+            ? `<details><summary style="cursor:pointer;font-size:11.5px;color:var(--azul)">por quê</summary>
+               <div style="font-size:11.5px;color:var(--cinza-4);max-width:460px;white-space:pre-wrap;padding-top:4px">${ciEsc(i.observacao)}</div></details>`
+            : '<span style="color:var(--cinza-4);font-size:11.5px">—</span>'}</td>
+    </tr>`;
+  }).join('');
+
+  box.innerHTML = `
+    <div class="rm-aviso">
+      🚫 <b>Estas peças saíram do inventário e não voltam.</b> Elas deixaram o saldo da caixa quando foram
+      para a oficina; aqui está o que aconteceu com cada uma — a que foi descartada e a que voltou sendo
+      outra peça. O saldo de hoje já conta com isso.
+    </div>
+    <div class="rm-card">
+      <div class="rm-head cinza">🚫 Peças que não voltaram para o CME
+        <span class="rm-count">${vis.length} de ${ciHist.length}</span></div>
+      <div style="padding:10px 14px;border-bottom:1px solid var(--cinza-2);display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+        <div><span style="font-size:11px;font-weight:700;color:var(--cinza-4);margin-right:6px">O QUE ACONTECEU</span>
+          ${chip('tipo','TUDO','Tudo',ciHistTipo)}${chip('tipo','FORA','🚫 descartadas ('+nFora+')',ciHistTipo)}${chip('tipo','VIROU','🔁 viraram outra ('+nVirou+')',ciHistTipo)}</div>
+        <div><span style="font-size:11px;font-weight:700;color:var(--cinza-4);margin-right:6px">QUANDO</span>
+          ${chip('per','TUDO','Tudo',ciHistPer)}${chip('per','90','90 dias',ciHistPer)}${chip('per','180','180 dias',ciHistPer)}${chip('per','365','1 ano',ciHistPer)}</div>
+        ${caixasHist.length > 1 ? `<div><span style="font-size:11px;font-weight:700;color:var(--cinza-4);margin-right:6px">CAIXA</span>
+          <select onchange="ciHistSet('caixa',this.value)" style="font-size:12px;padding:4px 6px;border-radius:6px;border:1.5px solid var(--cinza-2)">
+            <option value="TUDO">todas</option>
+            ${caixasHist.map(c => `<option value="${c.id}"${String(ciHistCaixa)===String(c.id)?' selected':''}>${ciEsc(c.nome)}</option>`).join('')}
+          </select></div>` : ''}
+        <button class="rm-b claro" style="margin-left:auto" onclick="ciHistImprimir()">🖨 Imprimir</button>
+      </div>
+      ${vis.length ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
+        <thead><tr style="background:var(--cinza-1)">
+          <th style="text-align:left;padding:7px 10px">Quando</th>
+          <th style="text-align:left;padding:7px 10px">Peça · de onde saiu</th>
+          <th style="text-align:left;padding:7px 10px">O que aconteceu</th>
+          <th style="text-align:left;padding:7px 10px">Virou qual peça</th>
+          <th style="text-align:left;padding:7px 10px">Remessa · oficina</th>
+          <th style="text-align:right;padding:7px 10px">Orçado</th>
+          <th style="text-align:left;padding:7px 10px">Registrou</th>
+          <th style="text-align:left;padding:7px 10px">Motivo</th>
+        </tr></thead><tbody>${linhas}</tbody></table></div>`
+        : `<div class="rm-empty">${ciHist.length ? 'Nenhuma peça neste filtro.' : 'Nenhuma peça saiu do inventário por conserto até agora.'}</div>`}
+    </div>`;
+}
+
+function ciHistImprimir(){
+  const vis = ciHist.filter(ciHistPassa);
+  if(!vis.length){ toast('Nada para imprimir neste filtro.','erro'); return; }
+  const linhas = vis.map((i, ix) => {
+    const p = ciPeca(i.peca_id), c = p ? ciCaixa(p.caixa_id) : null;
+    const virou = i.peca_destino_id ? ciPeca(i.peca_destino_id) : null;
+    const cvirou = virou ? ciCaixa(virou.caixa_id) : null;
+    const rem = ciRemessas.find(r => r.id === i.remessa_id);
+    const qtd = ciNum(i.qtd_retornada) || ciNum(i.qtd);
+    const oq = (i.desfecho === 'TRANSFORMADA') ? 'virou outra peça'
+             : (i.desfecho === 'PERDIDA' ? 'não voltou da oficina' : 'descartada, sem conserto');
+    return '<tr><td class="n">'+(ix+1)+'</td>'
+      + '<td>'+(i.retornado_em?ciData(i.retornado_em):'—')+'</td>'
+      + '<td><b>'+ciEsc(p?p.nome:'#'+i.peca_id)+'</b> · '+qtd+' un<div class="cx">'+ciEsc(c?c.nome:'')+'</div></td>'
+      + '<td>'+oq+'</td>'
+      + '<td>'+(virou?('<b>'+ciEsc(virou.nome)+'</b><div class="cx">'+ciEsc(cvirou?cvirou.nome:'')+'</div>'):'—')+'</td>'
+      + '<td>'+(rem?('bloco '+ciEsc(rem.numero_bloco||('#'+rem.id))+'<div class="cx">'+ciEsc(ciForn(rem.fornecedor_id))+'</div>'):'—')+'</td>'
+      + '<td class="q">'+(i.valor_orcado!=null?ciMoney(i.valor_orcado):'—')+'</td>'
+      + '<td class="cx">'+ciEsc(i.observacao||'')+'</td></tr>';
+  }).join('');
+  const emp = (typeof CEX_EMPRESA !== 'undefined') ? CEX_EMPRESA
+            : { razao:'F2MR CLÍNICA OFTALMOLÓGICA LTDA', cnpj:'15.047.746/0001-28' };
+  const filtro = [ ciHistTipo==='FORA'?'só descartadas':(ciHistTipo==='VIROU'?'só as que viraram outra':'todas'),
+                   ciHistPer==='TUDO'?'todo o período':('últimos '+ciHistPer+' dias') ].join(' · ');
+  hogImprimir('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">'
+    +'<title>Peças que não voltaram para o CME</title>'
+    +'<style>@page{size:A4 landscape;margin:12mm}body{font-family:Arial,sans-serif;font-size:11.5px;color:#222;margin:0}'
+    +'h1{font-size:16px;margin:0 0 2px;color:#1B4F72}.sub{color:#555;font-size:11px;margin-bottom:12px}'
+    +'table{width:100%;border-collapse:collapse}th{background:#EEF3F8;font-size:9.5px;text-transform:uppercase;'
+    +'letter-spacing:.4px;text-align:left;padding:6px 7px;border-bottom:1.5px solid #bbb}'
+    +'td{padding:6px 7px;border-bottom:1px solid #e3e3e3;vertical-align:top}td.n{width:24px;color:#888}'
+    +'td.q{text-align:right;white-space:nowrap}.cx{font-size:10px;color:#777}'
+    +'.pe{margin-top:20px;font-size:9.5px;color:#777;text-align:center;border-top:1px solid #ddd;padding-top:7px}'
+    +'@media print{button{display:none}}</style></head><body>'
+    +'<h1>Peças que não voltaram para o CME</h1>'
+    +'<div class="sub">Instrumental que saiu para conserto e não retornou ao saldo — descartado ou transformado em outra peça. '
+    +'Filtro: '+filtro+' · '+vis.length+' linha(s) · emitido em '+new Date().toLocaleDateString('pt-BR')+'</div>'
+    +'<table><thead><tr><th>#</th><th>Quando</th><th>Peça · de onde saiu</th><th>O que aconteceu</th>'
+    +'<th>Virou qual peça</th><th>Remessa · oficina</th><th>Orçado</th><th>Motivo</th></tr></thead>'
+    +'<tbody>'+linhas+'</tbody></table>'
+    +'<div class="pe">'+ciEsc(emp.razao)+' · CNPJ '+ciEsc(emp.cnpj)+' · Centro Cirúrgico</div>'
+    +'<button onclick="window.print()" style="margin-top:14px;padding:8px 16px;font-size:13px;cursor:pointer">🖨 Imprimir / Salvar em PDF</button>'
+    +'</body></html>');
 }
 
 // v4.224 — alguém com a senha de compras diz que olhou a diferença e que está
@@ -28009,7 +28201,7 @@ function cmeIr(m){
   cmeModo = m;
   trocarAba('instrumentais');
   cmeAplicarModo();
-  [['aba-btn-instrumentais','compras'],['aba-btn-cme-orc','compras'],['aba-btn-cme-inv','inventario'],['aba-btn-cme-man','manutencao']].forEach(function(par){
+  [['aba-btn-instrumentais','compras'],['aba-btn-cme-orc','compras'],['aba-btn-cme-inv','inventario'],['aba-btn-cme-man','manutencao'],['aba-btn-cme-hist','historico']].forEach(function(par){
     const b=document.getElementById(par[0]); if(b) b.classList.toggle('ativa', cmeModo===par[1]);
   });
 }
@@ -28021,6 +28213,7 @@ function cmeAplicarModo(){
     'ci-tratativas':  cmeModo==='inventario',
     'ci-emprestadas': cmeModo==='inventario',
     'ci-consertos':   cmeModo==='manutencao',
+    'ci-historico':   cmeModo==='historico',   // v4.225 — peças que não voltaram
     'ci-caixas':      cmeModo==='inventario'
   };
   Object.keys(mapa).forEach(function(id){
@@ -28029,6 +28222,9 @@ function cmeAplicarModo(){
   const bC=document.getElementById('cme-btn-conserto');  if(bC) bC.style.display = (cmeModo==='manutencao') ? '' : 'none';
   const bN=document.getElementById('cme-btn-novacaixa'); if(bN) bN.style.display = (cmeModo==='inventario') ? '' : 'none';
   const topo=document.getElementById('cme-topo'); if(topo) topo.style.display = (cmeModo==='compras') ? 'none' : '';
+  // v4.225 — o histórico das peças que não voltaram só busca quando é aberto:
+  // é consulta de consulta, não precisa pesar o carregamento das outras telas.
+  if(cmeModo==='historico' && typeof ciHistCarregar==='function') ciHistCarregar();
 }
 // ═══ v4.23 — ESTOQUE INICIAL das remessas: lança direto na tela, sem planilha.
 // Você digita quanto tem EM CASA hoje; o sistema grava o AJUSTE (a diferença
