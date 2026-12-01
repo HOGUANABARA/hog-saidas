@@ -467,7 +467,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.223 · o orçamento do conserto vira documento, com versões, e a remessa é conferida contra ele</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.223b · o conserto conta PEÇAS, não linhas, e o placar separa peças de dinheiro</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -18835,6 +18835,12 @@ function ciOrcVigente(rid){ const v = ciOrcVersoes(rid); return v.find(o => o.vi
 function ciEsc(t){ return (typeof rmEsc === 'function') ? rmEsc(t) : String(t == null ? '' : t); }
 function ciQuem(){ return (typeof rmQuem === 'function') ? rmQuem() : ((typeof SESSAO !== 'undefined' && SESSAO && SESSAO.nome) || 'Equipe CC'); }
 function ciNum(v){ const n = Number(v); return isNaN(n) ? 0 : n; }
+// ⚠️ v4.223b — PEÇA NÃO É LINHA. Ela, 30/11, com o print do bloco 2026.001:
+// "precisa corrigir a quantidade de pecas, somando as pecas nao as linhas" — o
+// cartão dizia 13 peças onde são 19, porque contava `itens.length`. Uma linha
+// pode levar 2, 3 unidades da mesma peça. Em TODO lugar que fala em peça, a
+// conta é esta; `.length` só serve para dizer quantas LINHAS são.
+function ciQtdPecas(lista){ return (lista||[]).reduce((s,i) => s + ciNum(i.qtd), 0); }
 function ciMoney(v){ return 'R$ ' + ciNum(v).toFixed(2).replace('.', ','); }
 function ciData(d){ if(!d) return '—'; const p = String(d).slice(0,10).split('-'); return p[2]+'/'+p[1]+'/'+p[0].slice(2); }
 function ciHoje(){ return new Date().toISOString().slice(0,10); }
@@ -19087,7 +19093,7 @@ function ciRenderConsertos(){
     }).join('');
     return `<div class="rm-card">
       <div class="rm-head roxo">🔧 Conserto · bloco ${ciEsc(r.numero_bloco||('#'+r.id))} · ${ciEsc(ciForn(r.fornecedor_id))} · 📅 ${ciQuando(r)}
-        <span class="rm-count">${itens.length} peça(s)</span></div>
+        <span class="rm-count">${ciQtdPecas(itens)} peça(s) · ${itens.length} linha(s)</span></div>
       ${ciPlacar(r, itens)}
       ${linhas || '<div class="rm-empty">Sem peças nesta remessa.</div>'}
       <div style="padding:10px 14px;border-top:1px solid var(--cinza-2);display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -19156,18 +19162,34 @@ function ciPlacar(r, itens){
     + (o.valor_total != null ? ' · <b>' + ciMoney(o.valor_total) + '</b>' : '')
     + (versoes.length > 1 ? ' · versão ' + ciNum(o.versao) : '');
   const noPapel = (o.qtd_pecas == null) ? null : ciNum(o.qtd_pecas);
-  let conta;
-  if(noPapel == null){
-    conta = `<div style="color:var(--cinza-4)">O orçamento não diz quantas peças cobra — sem isso não dá para conferir a separação. A remessa tem ${naRemessa}.</div>`;
-  } else if(noPapel === naRemessa){
-    conta = `<div style="color:var(--verde);font-weight:700">✓ bate: ${naRemessa} peça(s) no orçamento e ${naRemessa} na remessa.</div>`;
+  // ⚠️ v4.223b — PEÇAS e DINHEIRO são duas conferências, não uma.
+  // Ela lançou o orçamento da remessa #2 em 30/11 e fez o total fechar em
+  // R$ 1.500,10 COM 19 peças, ajustando o VALOR de uma peça em vez de forçar a
+  // quantidade a bater com o papel (o terceiro porta-agulha entrou a R$ 80,80).
+  // Um placar de uma linha só gritaria erro onde ela já resolveu metade.
+  const somaItens = itens.reduce((s,i) => s + ciNum(i.valor_orcado) * ciNum(i.qtd), 0);
+  const noTotal = (o.valor_total == null) ? null : ciNum(o.valor_total);
+  const difDin = (noTotal == null || somaItens === 0) ? null : Math.round((somaItens - noTotal) * 100) / 100;
+  const d = (noPapel == null) ? null : (naRemessa - noPapel);
+  let conta = '';
+  if(d === null){
+    conta += `<div style="color:var(--cinza-4)">O orçamento não diz quantas peças cobra — sem isso não dá para conferir a separação. A remessa tem ${naRemessa}.</div>`;
+  } else if(d === 0){
+    conta += `<div style="color:var(--verde);font-weight:700">✓ peças batem: ${noPapel} no orçamento e ${naRemessa} na remessa.</div>`;
   } else {
-    const d = naRemessa - noPapel;
     const n = Math.abs(d);
-    conta = `<div style="color:var(--vermelho);font-weight:700">⚠ NÃO bate: o orçamento cobra ${noPapel} peça(s) e a remessa tem ${naRemessa} — `
-          + (d < 0 ? (n === 1 ? 'falta 1' : 'faltam ' + n) : (n === 1 ? 'sobra 1' : 'sobram ' + n))
-          + ' na remessa.</div>'
-          + '<div style="color:var(--cinza-4);font-size:11.5px">A separação tem de ser exatamente o que está no orçamento, com conserto ou sem.</div>';
+    conta += `<div style="color:var(--vermelho);font-weight:700">⚠ peças NÃO batem: o orçamento cobra ${noPapel} e a remessa tem ${naRemessa} — `
+           + (d < 0 ? (n === 1 ? 'falta 1' : 'faltam ' + n) : (n === 1 ? 'sobra 1' : 'sobram ' + n)) + '.</div>';
+  }
+  if(difDin !== null){
+    conta += (difDin === 0)
+      ? `<div style="color:var(--verde);font-weight:700">✓ dinheiro bate: as peças somam ${ciMoney(somaItens)}, igual ao total do orçamento.</div>`
+      : `<div style="color:var(--vermelho);font-weight:700">⚠ dinheiro NÃO bate: as peças somam ${ciMoney(somaItens)} e o orçamento diz ${ciMoney(noTotal)} — diferença de ${ciMoney(Math.abs(difDin))}.</div>`;
+  }
+  if(d !== null && d !== 0){
+    conta += (difDin === 0)
+      ? `<div style="color:var(--cinza-4);font-size:11.5px">O total fecha com o papel mesmo com a contagem diferente — foi acertado no valor de alguma peça. Falta igualar a separação ao orçamento.</div>`
+      : `<div style="color:var(--cinza-4);font-size:11.5px">A separação tem de ser exatamente o que está no orçamento, com conserto ou sem.</div>`;
   }
   // as versões anteriores ficam recolhidas: o que é longo não ocupa a tela
   const hist = (versoes.length > 1)
@@ -19248,7 +19270,7 @@ async function ciLancarNota(rid){
 
   const resp = await hogPergunta({
     titulo: 'Nota do conserto — ' + ciForn(r.fornecedor_id),
-    texto: 'Bloco ' + (r.numero_bloco || ('#'+rid)) + ' · ' + itens.length + ' peça(s).\n'
+    texto: 'Bloco ' + (r.numero_bloco || ('#'+rid)) + ' · ' + ciQtdPecas(itens) + ' peça(s) em ' + itens.length + ' linha(s).\n'
          + (sugerido > 0 ? 'Pelo que está registrado peça a peça, a nota deveria somar ' + ciMoney(sugerido) + '.\n' : '')
          + (semValor.length ? '⚠ Sem valor registrado: ' + semValor.map(i=>(ciPeca(i.peca_id)||{}).nome).join(' · ') + '\n' : '')
          + 'Esta nota registra o SERVIÇO: ela não dá entrada no estoque.',
@@ -19270,7 +19292,7 @@ async function ciLancarNota(rid){
   // voltou, ou mais do que foi orçado, entra TRAVADA para pagamento
   const travas = [];
   if(naoVoltou.length)
-    travas.push('a nota chegou antes de ' + naoVoltou.length + ' peça(s) voltar(em): '
+    travas.push('a nota chegou antes de ' + ciQtdPecas(naoVoltou) + ' peça(s) voltar(em): '
       + naoVoltou.map(i=>(ciPeca(i.peca_id)||{}).nome).join(' · '));
   if(sugerido > 0 && total > sugerido + 0.01)
     travas.push('cobra ' + ciMoney(total) + ' e o registrado peça a peça soma ' + ciMoney(sugerido));
@@ -19300,7 +19322,7 @@ async function ciLancarNota(rid){
       status_pagamento: travado ? 'PENDENTE_TRATATIVA' : 'LIBERADA',
       motivo_tratativa: travado ? travas.join(' · ') : null,
       vencimentos_obs: 'Conserto de instrumental — bloco ' + (r.numero_bloco || ('#'+rid))
-        + ' · ' + itens.length + ' peça(s). Não gera entrada de estoque: instrumental não é material de consumo.'
+        + ' · ' + ciQtdPecas(itens) + ' peça(s). Não gera entrada de estoque: instrumental não é material de consumo.'
         + (String(resp.venc||'').trim() ? ' | Pagamento: ' + String(resp.venc).trim() : ''),
     });
     const nfId = nfArr && nfArr[0] && nfArr[0].id;
@@ -19741,7 +19763,7 @@ async function rmMontarManutencao(){
   const escolhidas = [];
   while(true){
     const rot = escolhidas.length
-      ? 'Acrescentar outra peça? (' + escolhidas.length + ' já na remessa)'
+      ? 'Acrescentar outra peça? (' + ciQtdPecas(escolhidas) + ' peça(s) já na remessa)'
       : 'Que peça vai para conserto?';
     const p = await ciEscolherPeca(rot);
     if(!p) break;
@@ -19761,7 +19783,7 @@ async function rmMontarManutencao(){
     if(qtd <= 0){ toast('Quantidade inválida.','erro'); continue; }
     escolhidas.push({ peca_id:p.id, qtd, defeito:(r.def||'').trim()||null });
     const mais = await hogConfirma({ titulo:'Mais alguma peça?',
-      texto: escolhidas.length + ' peça(s) na remessa. Quer acrescentar outra?', ok:'Acrescentar outra' });
+      texto: ciQtdPecas(escolhidas) + ' peça(s) na remessa. Quer acrescentar outra?', ok:'Acrescentar outra' });
     if(!mais) break;
   }
   if(!escolhidas.length){ toast('Nenhuma peça escolhida — remessa não criada.',''); return; }
@@ -19779,7 +19801,7 @@ async function rmMontarManutencao(){
       if(p2 && p2.qtd != null)
         await sbFetch(`instrumental_pecas?id=eq.${e.peca_id}`,'PATCH',{ qtd: Math.max(0, ciNum(p2.qtd) - e.qtd) });
     }
-    toast(escolhidas.length + ' peça(s) na remessa de conserto ✓','sucesso');
+    toast(ciQtdPecas(escolhidas) + ' peça(s) na remessa de conserto ✓','sucesso');
     if(typeof trocarAba === 'function') trocarAba('instrumentais'); else ciCarregar();
   }catch(e){ toast('Erro ao criar a remessa: '+e.message,'erro'); }
 }
@@ -19796,7 +19818,7 @@ async function ciColetarPecas(primeiraPergunta){
   const escolhidas=[];
   while(true){
     const rot = escolhidas.length
-      ? 'Acrescentar outra peça? (' + escolhidas.length + ' nesta rodada)'
+      ? 'Acrescentar outra peça? (' + ciQtdPecas(escolhidas) + ' peça(s) nesta rodada)'
       : primeiraPergunta;
     const p = await ciEscolherPeca(rot);
     if(!p) break;
@@ -19816,7 +19838,7 @@ async function ciColetarPecas(primeiraPergunta){
     if(qtd <= 0){ toast('Quantidade inválida.','erro'); continue; }
     escolhidas.push({ peca_id:p.id, qtd, defeito:(r.def||'').trim()||null });
     const mais = await hogConfirma({ titulo:'Mais alguma peça?',
-      texto: escolhidas.length + ' peça(s) nesta rodada. Quer acrescentar outra?', ok:'Acrescentar outra' });
+      texto: ciQtdPecas(escolhidas) + ' peça(s) nesta rodada. Quer acrescentar outra?', ok:'Acrescentar outra' });
     if(!mais) break;
   }
   return escolhidas;
@@ -19835,7 +19857,7 @@ async function ciIncluirPecas(rid){
       if(p2 && p2.qtd != null)
         await sbFetch(`instrumental_pecas?id=eq.${e.peca_id}`,'PATCH',{ qtd: Math.max(0, ciNum(p2.qtd) - e.qtd) });
     }
-    toast(escolhidas.length + ' peça(s) acrescentada(s) à remessa ✓','sucesso');
+    toast(ciQtdPecas(escolhidas) + ' peça(s) acrescentada(s) à remessa ✓','sucesso');
     ciCarregar();
   }catch(e){ toast('Erro ao incluir: '+(e.message||e),'erro'); }
 }
@@ -19865,7 +19887,7 @@ async function ciUnificar(rid){
     irmas = (esc === 'MESMO') ? mesmo : todas;
   }
   const lista = irmas.map(x => '• bloco ' + (x.numero_bloco||('#'+x.id)) + ' — '
-      + ciItens.filter(i => i.remessa_id === x.id).length + ' peça(s), aberta em ' + ciData(x.created_at)).join('\n');
+      + ciQtdPecas(ciItens.filter(i => i.remessa_id === x.id)) + ' peça(s), aberta em ' + ciData(x.created_at)).join('\n');
   const ok = await hogConfirma({ titulo:'Juntar ' + irmas.length + ' remessa(s) nesta?',
     texto:'As peças destas remessas passam para a do bloco ' + (r.numero_bloco||('#'+r.id)) + ':\n\n' + lista
       + '\n\nNada sai nem volta do estoque — as peças já estão fora. As remessas que ficarem vazias somem da tela.',
@@ -19890,8 +19912,8 @@ async function ciFecharRemessa(rid){
   if(!itens.length){ toast('Remessa sem peças — não há o que enviar.','erro'); return; }
   const semDefeito = itens.filter(i => !i.defeito).length;
   const dados = await hogPergunta({ titulo:'Fechar e enviar a remessa',
-    texto: itens.length + ' peça(s) para ' + ciForn(r.fornecedor_id) + '.'
-      + (semDefeito ? ('\n⚠️ ' + semDefeito + ' peça(s) sem a queixa escrita — no protocolo elas saem em branco.') : ''),
+    texto: ciQtdPecas(itens) + ' peça(s) em ' + itens.length + ' linha(s) para ' + ciForn(r.fornecedor_id) + '.'
+      + (semDefeito ? ('\n⚠️ ' + semDefeito + ' linha(s) sem a queixa escrita — no protocolo elas saem em branco.') : ''),
     campos:[
       { id:'data', rot:'Data da entrega', tipo:'data', valor:ciHoje(), obrigatorio:true },
       { id:'quem', rot:'Entregue por', valor:ciQuem() },
@@ -20207,7 +20229,7 @@ async function ciEnviarAprovacao(rid){
   const total = itens.reduce((s,i) => s + ciNum(i.valor_orcado) * ciNum(i.qtd), 0);
   const ok = await hogConfirma({
     titulo: 'Enviar para aprovação',
-    texto: itens.length + ' peça(s) · ' + ciMoney(total) + '\n\n'
+    texto: ciQtdPecas(itens) + ' peça(s) em ' + itens.length + ' linha(s) · ' + ciMoney(total) + '\n\n'
          + 'O conserto entra na mesma fila em que você aprova compra, com o mesmo total. '
          + 'Enquanto não for aprovado, a oficina não deve executar.'
          + (semCons.length ? '\n\n❌ Fica de fora, sem conserto: '
