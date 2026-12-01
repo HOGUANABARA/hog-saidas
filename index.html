@@ -457,6 +457,33 @@ details[open] summary { margin-bottom: 6px; }
   .co-bar button, .de-bar button { width: 100%; }
 }
 
+/* ═══ v4.226 — INVENTÁRIO DE LIO (contagem própria) ═══════════════════════ */
+#aba-lio_inv .lio-kpis{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 12px}
+#aba-lio_inv .lio-k{background:var(--branco);border:1.5px solid var(--cinza-2);border-radius:10px;padding:9px 14px;min-width:120px}
+#aba-lio_inv .lio-k b{display:block;font-size:18px;color:var(--azul);line-height:1.15}
+#aba-lio_inv .lio-k span{font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--cinza-4);font-weight:700}
+#aba-lio_inv .lio-k.al{border-color:#E67E22} #aba-lio_inv .lio-k.al b{color:#E67E22}
+#aba-lio_inv .lio-k.ok{border-color:var(--verde)} #aba-lio_inv .lio-k.ok b{color:var(--verde)}
+#aba-lio_inv .lio-barra{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+#aba-lio_inv .lio-b{border:none;border-radius:8px;padding:8px 14px;font-size:12.5px;font-weight:700;cursor:pointer;
+  font-family:var(--fonte);color:#fff;background:var(--azul)}
+#aba-lio_inv .lio-b.g{background:var(--verde)}
+#aba-lio_inv .lio-b.n{background:var(--cinza-2);color:var(--cinza-5)}
+#aba-lio_inv .lio-b.o{background:var(--branco);color:var(--azul);border:1.5px solid var(--azul)}
+#aba-lio_inv .lio-b:disabled{opacity:.5;cursor:default}
+#aba-lio_inv .lio-tab{width:100%;border-collapse:collapse;font-size:13px}
+#aba-lio_inv .lio-tab th{background:var(--cinza-1);text-align:left;padding:7px 9px;font-size:10.5px;text-transform:uppercase;
+  letter-spacing:.4px;color:var(--cinza-4);border-bottom:1.5px solid var(--cinza-2)}
+#aba-lio_inv .lio-tab td{padding:6px 9px;border-bottom:1px solid var(--cinza-2);vertical-align:middle}
+#aba-lio_inv .lio-tab tr.lio-grupo td{background:#EAF2F8;font-weight:800;color:var(--azul);font-size:11.5px;
+  text-transform:uppercase;letter-spacing:.4px}
+#aba-lio_inv .lio-tag{display:inline-block;border-radius:10px;padding:2px 9px;font-size:11px;font-weight:700}
+#aba-lio_inv .lio-tag.t-g{background:#EAF7EE;color:var(--verde)}
+#aba-lio_inv .lio-tag.t-a{background:#FDF2E9;color:#B9770E}
+#aba-lio_inv .lio-tag.t-r{background:#FDEDEC;color:var(--vermelho)}
+#aba-lio_inv .lio-tag.t-n{background:var(--cinza-2);color:var(--cinza-5)}
+#aba-lio_inv .lio-vazio{text-align:center;padding:22px;color:var(--cinza-4);font-size:13px}
+
 </style>
 <!-- v4.52 — xlsx-js-style: o MESMO SheetJS 0.18.5, com escrita de estilo (fonte/cor/borda),
      que a build comum não faz. API idêntica; leitura das planilhas não muda. -->
@@ -467,7 +494,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.225 · a LIO sai do inventário do CC, e nasce a aba das peças que não voltaram</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.226 · a LIO ganha contagem própria, com fornecedor, marca, modelo e dioptria</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -540,6 +567,7 @@ details[open] summary { margin-bottom: 6px; }
       <div class="mbi" data-ref="aba-btn-cme-inv" onclick="mbFechar();cmeIr('inventario')">Inventário CME <span class="mb-badge"></span></div>
       <div class="mbi" data-ref="aba-btn-hig_inv" onclick="mbFechar();trocarAba('hig_inv')">Inventário Higiene / Copa <span class="mb-badge"></span></div>
       <div class="mbi" data-ref="aba-btn-adm_inv" onclick="mbFechar();trocarAba('adm_inv')">Inventário Administrativo <span class="mb-badge"></span></div>
+      <div class="mbi" data-ref="aba-btn-lio_inv" onclick="mbFechar();trocarAba('lio_inv')">👁️ Inventário de LIO <span class="mb-badge"></span></div>
       <div class="mb-sep"></div>
       <div class="mb-rot">Relatórios</div>
       <div class="mbi" data-ref="aba-btn-historico" onclick="mbFechar();trocarAba('historico')">Compras e notas <span class="mb-badge"></span></div>
@@ -652,6 +680,7 @@ details[open] summary { margin-bottom: 6px; }
         <div class="hs-item aba-restrita" style="display:none" id="aba-btn-cme-inv" onclick="cmeIr('inventario')">Inventário CME</div>
         <div class="hs-item aba-restrita" style="display:none" id="aba-btn-hig_inv" onclick="trocarAba('hig_inv')">Inventário Higiene / Copa</div>
         <div class="hs-item aba-restrita" style="display:none" id="aba-btn-adm_inv" onclick="trocarAba('adm_inv')">Inventário Administrativo</div>
+        <div class="hs-item aba-restrita" style="display:none" id="aba-btn-lio_inv" onclick="trocarAba('lio_inv')">👁️ Inventário de LIO</div>
       </div>
     </div>
     <div class="hs-grupo">
@@ -2128,7 +2157,7 @@ const PERFIS = {
     rot: 'Compras', cor: '#E67E22',
     abas: ['alertas','registro','diversas','remessas','instrumentais','comprar','cotacao','decisao',
            'receber','inventario','historico','ocorrencias','painel',
-           'hig_inv','hig_comp','hig_orc','adm_orc','hig_rel','adm_inv','saida_hc','sol_pedir','sol_sep','sol_ent','sol_compra','man_pedir','man_acomp','man_vis','man_cus','man_fin','man_pag','man_prest','man_equip','man_contr']
+           'hig_inv','hig_comp','hig_orc','adm_orc','hig_rel','adm_inv','lio_inv','saida_hc','sol_pedir','sol_sep','sol_ent','sol_compra','man_pedir','man_acomp','man_vis','man_cus','man_fin','man_pag','man_prest','man_equip','man_contr']
   },
   FINANCEIRO: {
     rot: 'Financeiro', cor: '#8E44AD',
@@ -2157,7 +2186,7 @@ const PERFIS = {
     rot: 'Visualização', cor: '#7F8C8D',
     abas: ['painel','alertas','historico','registro','diversas','remessas','instrumentais',
            'comprar','cotacao','decisao','aprovarpedido','receber','inventario','ocorrencias',
-           'hig_inv','hig_comp','hig_orc','adm_orc','hig_rel','adm_inv','saida_hc','sol_sep','sol_ent','sol_compra','man_acomp','man_vis','man_cus','man_fin','man_pag','man_prest','man_equip','man_contr']
+           'hig_inv','hig_comp','hig_orc','adm_orc','hig_rel','adm_inv','lio_inv','saida_hc','sol_sep','sol_ent','sol_compra','man_acomp','man_vis','man_cus','man_fin','man_pag','man_prest','man_equip','man_contr']
   }
 };
 
@@ -6077,7 +6106,7 @@ function trocarAba(aba) {
   if (aba==='saida_hc') { shcCarregar(); }   // v4.142
   if (aba==='man_pag') { manPagAbrir(); }   // v4.151 — custos e lotes na mesma tela
   if (aba==='man_acomp') { setTimeout(manVisNaDemanda, 80); }
-  ['hig_inv','hig_comp','hig_orc','adm_orc','hig_rel','adm_inv','saida_hc','departamentos','sol_pedir','sol_sep','sol_ent','sol_compra','man_pedir','man_acomp','man_vis','man_cus','man_fin','man_pag','man_prest','man_equip','man_contr'].forEach(function(a){
+  ['hig_inv','hig_comp','hig_orc','adm_orc','hig_rel','adm_inv','lio_inv','saida_hc','departamentos','sol_pedir','sol_sep','sol_ent','sol_compra','man_pedir','man_acomp','man_vis','man_cus','man_fin','man_pag','man_prest','man_equip','man_contr'].forEach(function(a){
     var b=document.getElementById('aba-btn-'+a); if(b) b.classList.toggle('ativa', aba===a);
     var p=document.getElementById('aba-'+a);      if(p) p.style.display = aba===a ? '' : 'none';
   });
@@ -6090,6 +6119,7 @@ function trocarAba(aba) {
   { const shell = document.querySelector('.hog-shell');
     if(shell) shell.classList.remove('encolhida'); }
   if (aba==='adm_inv')  { admInvCarregar(); }
+  if (aba==='lio_inv')  { lioInvCarregar(); }   // v4.226
   if (aba==='departamentos') { dptoCarregar(); }   // v4.102
   if (aba==='sol_pedir')  { solPedirCarregar(); }    // v4.103
   if (aba==='sol_sep')    { solSepCarregar(); }
@@ -13271,6 +13301,300 @@ const INV_LOCAL_LIO = 'ESTOQUE LIO';
 function invEhLio(l){ return normNome((l && l.nome) || '') === normNome(INV_LOCAL_LIO); }
 function invLocalDoCC(l){ return (l.tipo||'fisico')!=='virtual' && !invEhLio(l); }
 
+// ═══ v4.226 — INVENTÁRIO DE LIO: CONTAGEM PRÓPRIA ═════════════════════════
+// Ela, 01/12/2026: "lio precisa ser um local separado e abrir nas saidas um
+// inventario separado, nao sera feito junto com o CC" · "fornecedor, marca
+// modelo e diopitria" · "pode construir, mas cada aba no menu correspondente".
+//
+// Por que uma tela própria e não um filtro na do CC: a contagem do CC é por
+// PRATELEIRA (8 locais, planilha por local) e a da LIO é por LENTE — fornecedor,
+// marca, modelo e dioptria, tudo no mesmo armário. Misturar as duas deixaria a
+// tela do CC com um cartão que não se parece com os outros.
+//
+// O que ela reusa, de propósito: a MESMA tabela `inventarios` (agora com
+// `escopo`, SQL 163) e a MESMA mecânica de confirmação do CC — foto da contagem
+// no `estoque` do local e AJUSTE_INVENTARIO no Estoque Geral, que é onde mora o
+// saldo vivo. Nada de tabela nova.
+//
+// ⚠️ A LIO é identificada pelo CADASTRO (`pnEhLio`: nome "LIO …" ou descrição de
+//    nota com LENTE INTRAOCULAR), nunca pela classe — as 124 são
+//    POR_PROCEDIMENTO e mexer nisso mudaria a régua de compra (v4.218).
+let lioMats=[], lioSaldo={}, lioFornNome={}, lioInvAtual=null, lioCont={}, lioLocalId=null;
+
+function lioPartes(m){
+  const nome=String(m.nome||'');
+  const md=nome.match(/([+-]\s*\d+(?:[.,]\d+)?)\s*D\s*$/i);
+  const diop = md ? md[1].replace(/\s+/g,'').replace('.',',') : '—';
+  let resto = nome.replace(/^LIO\s+/i,'').replace(/([+-]\s*\d+(?:[.,]\d+)?)\s*D\s*$/i,'').trim();
+  const marca=String(m.marca||'').trim();
+  if(marca && resto.toUpperCase().indexOf(marca.toUpperCase())===0) resto=resto.slice(marca.length).trim();
+  return { marca: marca||'—', modelo: resto||'—', diop: diop };
+}
+function lioDiopNum(d){ const n=parseFloat(String(d).replace(',','.')); return isNaN(n)?999:n; }
+function lioMoney(v){ return (v==null||v==='')?'—':'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function lioEsc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+async function lioLocal(){
+  if(lioLocalId) return lioLocalId;
+  const r=await sbFetch('locais?select=id&nome=eq.'+encodeURIComponent('ESTOQUE LIO')+'&limit=1');
+  lioLocalId = (r&&r[0]) ? r[0].id : null;
+  return lioLocalId;
+}
+
+async function lioInvCarregar(){
+  const lista=document.getElementById('lio-inv-lista'); if(!lista) return;
+  try{
+    const loc=await lioLocal();
+    if(!loc){ lista.innerHTML='<div class="lio-vazio">Não achei o local ESTOQUE LIO.</div>'; return; }
+    const mats=(await sbFetch('materiais?select=id,nome,marca,descricao_nf,fornecedor_padrao_id,ultimo_valor_pago&ativo=eq.true&order=nome.asc&limit=2000'))||[];
+    lioMats = mats.filter(pnEhLio);
+    const est=(await sbFetch('estoque?select=material_id,saldo&local_id=eq.'+loc+'&limit=5000'))||[];
+    lioSaldo={}; for(const e of est) lioSaldo[e.material_id]=Number(e.saldo)||0;
+    if(!coFornecedores.length) coFornecedores=(await sbFetch('fornecedores?select=id,nome&order=nome.asc'))||[];
+    lioFornNome={}; for(const f of coFornecedores) lioFornNome[f.id]=f.nome;
+    // a contagem aberta DESTE escopo — o CC tem a dele (SQL 163)
+    const ab=(await sbFetch("inventarios?select=*&status=eq.aberto&escopo=eq.LIO&order=id.desc&limit=1"))||[];
+    lioInvAtual = ab[0]||null;
+    lioCont={};
+    if(lioInvAtual){
+      const its=(await sbFetch('inventario_itens?select=material_id,qtd_contada&inventario_id=eq.'+lioInvAtual.id+'&limit=5000'))||[];
+      for(const it of its) lioCont[it.material_id]=Number(it.qtd_contada);
+    }
+    const selQ=document.getElementById('lio-inv-quem');
+    if(selQ && selQ.options.length<=0){ selQ.innerHTML='<option value="">—</option>'+EQUIPE.map(n=>'<option>'+lioEsc(n)+'</option>').join(''); }
+    const selF=document.getElementById('lio-inv-forn');
+    if(selF && selF.options.length<=1){
+      const ids=[...new Set(lioMats.map(m=>m.fornecedor_padrao_id).filter(Boolean))];
+      selF.innerHTML='<option value="">todos os fornecedores</option>'
+        + ids.map(i=>'<option value="'+i+'">'+lioEsc(lioFornNome[i]||('#'+i))+'</option>').join('')
+        + '<option value="0">⚠ sem fornecedor</option>';
+    }
+    lioInvRender();
+  }catch(e){ lista.innerHTML='<div class="lio-vazio" style="color:var(--vermelho)">Erro ao carregar: '+lioEsc(e.message)+'</div>'; }
+}
+
+function lioInvRender(){
+  const lista=document.getElementById('lio-inv-lista'); if(!lista) return;
+  const busca=((document.getElementById('lio-inv-busca')||{}).value||'').trim().toUpperCase();
+  const fFor=((document.getElementById('lio-inv-forn')||{}).value||'');
+  const soDif=!!(document.getElementById('lio-inv-sodif')||{}).checked;
+  const aberto=!!lioInvAtual;
+
+  // KPIs
+  const total=lioMats.length;
+  const emCasa=lioMats.reduce((s,m)=>s+(lioSaldo[m.id]||0),0);
+  const valor=lioMats.reduce((s,m)=>s+(lioSaldo[m.id]||0)*(Number(m.ultimo_valor_pago)||0),0);
+  const semForn=lioMats.filter(m=>!m.fornecedor_padrao_id).length;
+  const contadas=Object.keys(lioCont).length;
+  document.getElementById('lio-inv-kpis').innerHTML=
+      '<div class="lio-k"><b>'+total+'</b><span>lentes cadastradas</span></div>'
+    + '<div class="lio-k"><b>'+emCasa+'</b><span>em casa</span></div>'
+    + '<div class="lio-k"><b>'+lioMoney(valor)+'</b><span>valor do estoque</span></div>'
+    + (semForn?'<div class="lio-k al"><b>'+semForn+'</b><span>sem fornecedor</span></div>':'')
+    + (aberto?'<div class="lio-k ok"><b>'+contadas+'</b><span>de '+total+' contadas</span></div>':'');
+
+  // estado da contagem
+  const est=document.getElementById('lio-inv-estado');
+  const bAbrir=document.getElementById('lio-inv-btn-abrir');
+  const bCanc=document.getElementById('lio-inv-btn-cancelar');
+  const bConf=document.getElementById('lio-inv-btn-confirmar');
+  if(aberto){
+    est.innerHTML='<span class="lio-tag t-a">contagem aberta · '+lioEsc(lioInvAtual.data_contagem||'')+'</span>';
+    bAbrir.style.display='none'; bCanc.style.display=''; bConf.style.display='';
+  }else{
+    est.innerHTML='<span class="lio-tag t-n">nenhuma contagem aberta</span>';
+    bAbrir.style.display=''; bCanc.style.display='none'; bConf.style.display='none';
+  }
+
+  // monta fornecedor › marca › modelo › dioptria
+  const linhas=lioMats.map(m=>{
+    const p=lioPartes(m);
+    const fid=m.fornecedor_padrao_id||0;
+    return { m, fid, forn: fid?(lioFornNome[fid]||('#'+fid)):'⚠ SEM FORNECEDOR',
+             marca:p.marca, modelo:p.modelo, diop:p.diop,
+             saldo: lioSaldo[m.id]||0, contado: (lioCont[m.id]===undefined?null:lioCont[m.id]),
+             custo: Number(m.ultimo_valor_pago)||0 };
+  }).filter(l=>{
+    if(fFor!=='' && String(l.fid)!==String(fFor)) return false;
+    if(busca && (l.m.nome.toUpperCase().indexOf(busca)<0)) return false;
+    if(soDif){ if(l.contado===null) return false; if(Math.abs(l.contado-l.saldo)<0.0001) return false; }
+    return true;
+  });
+
+  if(!linhas.length){ lista.innerHTML='<div class="lio-vazio">Nenhuma lente com esse filtro.</div>'; return; }
+
+  const grupos={};
+  for(const l of linhas){
+    const k=l.forn+' › '+l.marca+' › '+l.modelo;
+    (grupos[k]=grupos[k]||[]).push(l);
+  }
+  let html='<table class="lio-tab"><tr><th>Lente</th><th style="width:110px">Dioptria</th>'
+    +'<th style="width:90px">Sistema</th><th style="width:110px">Contei</th>'
+    +'<th style="width:110px">Diferença</th><th style="width:120px">Custo un.</th></tr>';
+  for(const k of Object.keys(grupos).sort()){
+    const g=grupos[k].sort((a,b)=>lioDiopNum(a.diop)-lioDiopNum(b.diop));
+    const nLentes=g.length, nCasa=g.reduce((s,x)=>s+x.saldo,0);
+    html+='<tr class="lio-grupo"><td colspan="6">'+lioEsc(k)+' — '+nLentes+' lente(s) · '+nCasa+' em casa</td></tr>';
+    for(const l of g){
+      let dif='<span class="lio-tag t-n">—</span>';
+      if(l.contado!==null){
+        const d=l.contado-l.saldo;
+        dif = Math.abs(d)<0.0001 ? '<span class="lio-tag t-g">bate</span>'
+            : '<span class="lio-tag '+(d>0?'t-a':'t-r')+'">'+(d>0?'+':'')+d+'</span>';
+      }
+      html+='<tr><td>'+lioEsc(l.m.nome)+'</td><td><b>'+lioEsc(l.diop)+' D</b></td>'
+        +'<td>'+l.saldo+'</td>'
+        +'<td>'+(aberto
+            ? '<input type="number" min="0" step="1" style="width:84px" value="'+(l.contado===null?'':l.contado)+'" onchange="lioInvSet('+l.m.id+',this.value)">'
+            : '<span style="color:var(--cinza-4)">—</span>')+'</td>'
+        +'<td>'+dif+'</td><td>'+lioMoney(l.custo)+'</td></tr>';
+    }
+  }
+  html+='</table>';
+  lista.innerHTML=html;
+}
+
+async function lioInvSet(mid, val){
+  if(!lioInvAtual){ toast('Abra uma contagem antes de digitar.','erro'); return; }
+  const v=(val===''||val===null)?null:Number(val);
+  if(v!==null && (isNaN(v)||v<0)){ toast('Quantidade inválida.','erro'); return; }
+  const loc=await lioLocal();
+  try{
+    const ja=(await sbFetch('inventario_itens?select=id&inventario_id=eq.'+lioInvAtual.id
+      +'&material_id=eq.'+mid+'&local_id=eq.'+loc+'&limit=1'))||[];
+    if(v===null){
+      if(ja.length) await sbFetch('inventario_itens?id=eq.'+ja[0].id,'DELETE');
+      delete lioCont[mid];
+    }else if(ja.length){
+      await sbFetch('inventario_itens?id=eq.'+ja[0].id,'PATCH',{ qtd_contada:v });
+      lioCont[mid]=v;
+    }else{
+      await sbFetch('inventario_itens','POST',{ inventario_id:lioInvAtual.id, material_id:mid, local_id:loc, qtd_contada:v });
+      lioCont[mid]=v;
+    }
+    lioInvRender();
+  }catch(e){ toast('Não gravei a contagem: '+e.message,'erro'); }
+}
+
+async function lioInvAbrir(){
+  if(!exigirSenhaCompras()) return;
+  const hoje=new Date().toISOString().slice(0,10);
+  const data=prompt('Data de corte da contagem de LIO (aaaa-mm-dd):', hoje);
+  if(data===null) return;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(data.trim())){ toast('Data no formato aaaa-mm-dd.','erro'); return; }
+  const quem=((document.getElementById('lio-inv-quem')||{}).value||'').trim();
+  try{
+    const r=await sbFetch('inventarios','POST',{ escopo:'LIO', data_contagem:data.trim(), mes_referencia:data.trim(),
+      status:'aberto', criado_por:quem||'Equipe', observacao:'CONTAGEM DE LIO — Estoque LIO' });
+    if(!r||!r.length) throw new Error('não voltou o registro');
+    toast('Contagem de LIO aberta ✓ — a do CC não é afetada.','sucesso');
+    lioInvCarregar();
+  }catch(e){
+    const m=String(e.message||'');
+    toast(/ux_inventario_aberto_por_escopo|duplicate key/.test(m)
+      ? 'Já existe uma contagem de LIO aberta.' : ('Erro ao abrir: '+m),'erro');
+  }
+}
+
+async function lioInvCancelar(){
+  if(!lioInvAtual) return;
+  if(!exigirSenhaCompras()) return;
+  const n=Object.keys(lioCont).length;
+  if(!confirm('Cancelar a contagem de LIO de '+(lioInvAtual.data_contagem||'')+'?\n\n'
+    + (n?('As '+n+' contagens já digitadas ficam gravadas na contagem cancelada, mas NÃO mexem no saldo.')
+        :'Nenhuma lente foi contada ainda.'))) return;
+  try{
+    await sbFetch('inventarios?id=eq.'+lioInvAtual.id,'PATCH',{ status:'cancelado' });
+    toast('Contagem de LIO cancelada.','sucesso');
+    lioInvCarregar();
+  }catch(e){ toast('Erro ao cancelar: '+e.message,'erro'); }
+}
+
+// Mesma mecânica do CC (ivConfirmar): FOTO no estoque do local + AJUSTE no
+// Estoque Geral, que é onde o saldo vivo mora. A movimentação nasce aprovado:false
+// e só depois vira true — é a transição que dispara a fn_atualiza_saldo.
+async function lioInvConfirmar(){
+  if(!lioInvAtual){ toast('Nenhuma contagem aberta.','erro'); return; }
+  if(!exigirSenhaCompras()) return;
+  const quem=((document.getElementById('lio-inv-quem')||{}).value||'').trim();
+  if(!quem){ toast('Escolha quem contou, no alto da tela.','erro'); return; }
+  const loc=await lioLocal();
+  // relê a contagem do banco antes de aplicar (o CC aprendeu isso no inventário #9)
+  let its=[];
+  try{ its=(await sbFetch('inventario_itens?select=material_id,qtd_contada&inventario_id=eq.'+lioInvAtual.id+'&limit=5000'))||[]; }
+  catch(e){ toast('Não consegui reler a contagem: '+e.message,'erro'); return; }
+  if(!its.length){ toast('Nenhuma lente contada — nada a confirmar.','erro'); return; }
+  const cont={}; for(const it of its) cont[it.material_id]=Number(it.qtd_contada)||0;
+  const ajustes=[];
+  for(const m of lioMats){
+    if(cont[m.id]===undefined) continue;
+    const d=cont[m.id]-(lioSaldo[m.id]||0);
+    if(Math.abs(d)>0.0001) ajustes.push({ mid:m.id, nome:m.nome, dif:d });
+  }
+  const naoContadas=lioMats.length-Object.keys(cont).length;
+  if(!confirm('CONFIRMAR A CONTAGEM DE LIO DE '+(lioInvAtual.data_contagem||'')+'\n\n'
+    +'• '+Object.keys(cont).length+' lente(s) contada(s)\n'
+    +'• '+ajustes.length+' ajuste(s) no saldo\n'
+    +'• '+naoContadas+' lente(s) não contadas mantêm o saldo\n\n'
+    +'A contagem vira o saldo base do Estoque LIO.')) return;
+  const btn=document.getElementById('lio-inv-btn-confirmar');
+  const prog=t=>{ if(btn){ btn.disabled=true; btn.textContent='⏳ '+t; } };
+  try{
+    const geral=await getEstoqueGeralId();
+    // ajuste desta contagem que ficou pendente numa tentativa anterior: apaga antes
+    try{ await sbFetch('movimentacoes?tipo=eq.AJUSTE_INVENTARIO&aprovado=eq.false&observacao=like.'
+      +encodeURIComponent('Inventário LIO #'+lioInvAtual.id+' de%'),'DELETE'); }catch(e){}
+    // 1) foto da contagem no ESTOQUE LIO
+    let i=0;
+    for(const mid of Object.keys(cont)){
+      prog('foto… '+(++i)+' de '+Object.keys(cont).length);
+      const e=await sbFetch('estoque?select=id&material_id=eq.'+mid+'&local_id=eq.'+loc+'&limit=1');
+      if(e&&e.length) await sbFetch('estoque?id=eq.'+e[0].id,'PATCH',{ saldo:cont[mid] });
+      else await sbFetch('estoque','POST',{ material_id:Number(mid), local_id:loc, saldo:cont[mid] });
+    }
+    // 2) ajustes no Estoque Geral
+    i=0;
+    for(const a of ajustes){
+      prog('ajustes… '+(++i)+' de '+ajustes.length);
+      const mv=await sbFetch('movimentacoes','POST',{ tipo:'AJUSTE_INVENTARIO', material_id:a.mid, local_id:geral,
+        qtd:a.dif, aprovado:false, registrado_por:quem,
+        observacao:'Inventário LIO #'+lioInvAtual.id+' de '+(lioInvAtual.data_contagem||'')
+                  +' — contado '+(a.dif+(lioSaldo[a.mid]||0))+' · sistema '+(lioSaldo[a.mid]||0) });
+      const id=mv&&mv[0]&&mv[0].id;
+      if(id) await sbFetch('movimentacoes?id=eq.'+id,'PATCH',{ aprovado:true, aprovado_por:quem, aprovado_em:new Date().toISOString() });
+    }
+    await sbFetch('inventarios?id=eq.'+lioInvAtual.id,'PATCH',{ status:'fechado', fechado_por:quem, fechado_em:new Date().toISOString() });
+    toast('Contagem de LIO confirmada ✓ — '+ajustes.length+' ajuste(s).','sucesso');
+    lioInvCarregar();
+  }catch(e){
+    toast('Erro ao confirmar: '+e.message+' — pode clicar de novo, ela recomeça do mesmo ponto.','erro');
+  }finally{
+    if(btn){ btn.disabled=false; btn.textContent='✓ Confirmar a contagem'; }
+  }
+}
+
+// A planilha sai SÓ com as lentes — a do CC saía com o catálogo inteiro (490
+// itens) porque o ESTOQUE LIO não tem chave em ITENS_POR_LOCAL.
+function lioInvPlanilha(){
+  if(!lioMats.length){ toast('Nada para exportar.','erro'); return; }
+  const linhas=lioMats.map(m=>{
+    const p=lioPartes(m);
+    return { forn: m.fornecedor_padrao_id?(lioFornNome[m.fornecedor_padrao_id]||''):'SEM FORNECEDOR',
+             marca:p.marca, modelo:p.modelo, diop:p.diop, nome:m.nome,
+             saldo:(lioSaldo[m.id]||0), custo:Number(m.ultimo_valor_pago)||0 };
+  }).sort((a,b)=> (a.forn+a.marca+a.modelo).localeCompare(b.forn+b.marca+b.modelo) || lioDiopNum(a.diop)-lioDiopNum(b.diop));
+  const q=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
+  let csv='﻿FORNECEDOR;MARCA;MODELO;DIOPTRIA;LENTE;SISTEMA;CONTEI;CUSTO UN.\n';
+  for(const l of linhas)
+    csv+=[q(l.forn),q(l.marca),q(l.modelo),q(l.diop),q(l.nome),l.saldo,'',String(l.custo).replace('.',',')].join(';')+'\n';
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
+  a.download='contagem-lio-'+new Date().toISOString().slice(0,10)+'.csv';
+  a.click();
+  toast('Planilha com '+linhas.length+' lentes ⬇','sucesso');
+}
+
+
 async function invCarregar(){
   if(!invLocais.length){
     // v4.152 — o tipo vem junto: sem ele o ivLocaisFisicos tratava ESTOQUE GERAL e
@@ -14943,7 +15267,7 @@ async function pnCarregar(){
     catch(e){ pnHistRows=[]; pnHistErro = e.message || String(e); }
     try{ ocCreditos=(await sbFetch('creditos_fornecedor?select=*&order=id.asc&limit=200'))||[]; }catch(e){ ocCreditos=null; }
     try{ pnOcorrencias=(await sbFetch('ocorrencias?select=*&status=eq.aberta&order=id.desc&limit=100'))||[]; }catch(e){ pnOcorrencias=[]; }
-    try{ pnInvAberto=((await sbFetch("inventarios?select=id,data_contagem,criado_por,created_at&status=eq.aberto&limit=1"))||[])[0]||null; }catch(e){ pnInvAberto=null; }
+    try{ pnInvAberto=((await sbFetch("inventarios?select=id,data_contagem,criado_por,created_at&status=eq.aberto&escopo=eq.CC&limit=1"))||[])[0]||null; }catch(e){ pnInvAberto=null; }   // v4.226 — a contagem de LIO tem escopo proprio
     pnMontaHist();
     // diagnóstico visível: quantas linhas de planilha entraram e quantos
     // períodos de junho/julho o Painel montou com elas.
@@ -17587,7 +17911,7 @@ async function ivCarregar(){
   try{
     if(!invLocais.length) invLocais=(await sbFetch('locais?select=id,nome,tipo&order=nome.asc'))||[];
     if(!catalogoMateriais.length) catalogoMateriais=(await sbFetch('materiais?select=id,nome&limit=5000'))||[];
-    const abertos=(await sbFetch("inventarios?select=*&status=eq.aberto&order=id.desc&limit=1"))||[];
+    const abertos=(await sbFetch("inventarios?select=*&status=eq.aberto&escopo=eq.CC&order=id.desc&limit=1"))||[];   // v4.226 — so a do CC entra nesta tela
     ivAtual = abertos[0]||null;
     ivItens = [];
     if(ivAtual){
@@ -18414,7 +18738,7 @@ async function ivConfirmar(){
 // aviso de contagem aberta nas telas de saída
 async function ivChecarAberto(){
   try{
-    const ab=(await sbFetch("inventarios?select=id,data_contagem&status=eq.aberto&limit=1"))||[];
+    const ab=(await sbFetch("inventarios?select=id,data_contagem&status=eq.aberto&escopo=eq.CC&limit=1"))||[];   // v4.226
     const els=[document.getElementById('iv-aviso-saidas'), document.getElementById('iv-aviso-saidas2')].filter(Boolean);
     for(const el of els){
       if(ab.length){
@@ -24179,6 +24503,33 @@ async function alIgnorar(id){
   </div>
 </div>
 <!-- ═══════════ FIM MÓDULO ADMINISTRATIVO ═══════════ -->
+<!-- ═══════════ v4.226 — INVENTÁRIO DE LIO (contagem própria, fora do CC) ═══════════ -->
+<div id="aba-lio_inv" class="container" style="display:none">
+  <div class="card">
+    <div class="card-titulo">👁️ Inventário de LIO — fornecedor · marca · modelo · dioptria
+      <span class="dica" title="A contagem da LIO é separada da do CC (decisão dela, 01/12). O que entra aqui é o que está no ESTOQUE LIO: as lentes do cadastro, identificadas pelo nome ou pela descrição da nota.">?</span>
+    </div>
+    <div class="lio-kpis" id="lio-inv-kpis"></div>
+    <div class="lio-barra">
+      <span id="lio-inv-estado"></span>
+      <button class="lio-b o" onclick="lioInvPlanilha()">⬇ Planilha para contar</button>
+      <button class="lio-b o" onclick="lioInvAbrir()" id="lio-inv-btn-abrir">📋 Abrir contagem</button>
+      <button class="lio-b n" onclick="lioInvCancelar()" id="lio-inv-btn-cancelar" style="display:none">✕ Cancelar contagem</button>
+      <button class="lio-b g" onclick="lioInvConfirmar()" id="lio-inv-btn-confirmar" style="display:none">✓ Confirmar a contagem</button>
+      <label style="margin-left:auto;font-size:12px;color:var(--cinza-4)">Contado por
+        <select id="lio-inv-quem" style="margin-left:6px"></select>
+      </label>
+    </div>
+    <div class="lio-barra">
+      <input type="text" id="lio-inv-busca" placeholder="🔍 marca, modelo ou dioptria (ex.: +19,0)" oninput="lioInvRender()" style="min-width:260px">
+      <select id="lio-inv-forn" onchange="lioInvRender()"><option value="">todos os fornecedores</option></select>
+      <label style="font-size:12px;color:var(--cinza-4)"><input type="checkbox" id="lio-inv-sodif" onchange="lioInvRender()"> só o que não bate</label>
+    </div>
+    <div id="lio-inv-aviso"></div>
+    <div id="lio-inv-lista"><div class="lio-vazio">Carregando…</div></div>
+  </div>
+</div>
+
 
 <!-- v4.40 — modal de saída da higiene/copa -->
 <div id="hg-saida-modal" style="display:none;position:fixed;inset:0;background:rgba(23,32,42,.55);z-index:9000;align-items:center;justify-content:center;padding:20px">
