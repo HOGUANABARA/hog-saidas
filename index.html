@@ -467,7 +467,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.224 · os ajustes do orçamento: desmembrar, tirar, sem conserto em duas situações e escolher o que unificar</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.224b · o Enviar para aprovação do conserto volta a funcionar</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -20519,26 +20519,55 @@ async function ciEnviarAprovacao(rid){
              + '\nEssa(s) peça(s) continua(m) esperando o retorno.' : ''),
     ok:'Enviar' });
   if(!ok) return;
+  // ⚠️ v4.224b — HOTFIX. Esta função NUNCA tinha sido usada de verdade: o
+  // conserto de outubro foi lançado por SQL e nunca passou por aqui. No primeiro
+  // uso real ela quebrou três vezes em um minuto, com
+  // 23502 "null value in column status of relation ordens_compra" — o insert
+  // mandava `situacao` e esquecia `status`, que é NOT NULL sem default. Todo o
+  // resto do app grava os dois juntos (ver `coFecharGrupo`).
+  // E o pedido nasce ANTES das ordens: cada tentativa frustrada deixou um PEDIDO
+  // VAZIO na fila de aprovação (156, 157 e 158, limpos depois à mão). Gravação
+  // pela metade não pode ficar de pé — é a lição da auditoria da v4.166 —, então
+  // agora a falha apaga o pedido recém-criado antes de mostrar o erro.
+  let pid = null;
   try{
     const ped = await sbFetch('pedidos','POST',{
       fornecedor_id: rem ? rem.fornecedor_id : null, status:'AGUARDANDO_APROVACAO',
       natureza:'SERVICO_MANUTENCAO', remessa_id: rid, pedido_por: ciQuem(),
       observacao: 'Conserto de instrumental — bloco ' + ((rem && rem.numero_bloco) || ('#'+rid)) });
-    const pid = ped && ped[0] && ped[0].id;
+    pid = ped && ped[0] && ped[0].id;
     if(!pid) throw new Error('o pedido não foi criado');
     for(const i of itens){
       const matId = await sbFetch('rpc/fn_instrumental_material','POST',{ p_peca_id: i.peca_id });
       const ord = await sbFetch('ordens_compra','POST',{
-        pedido_id: pid, material_id: matId, situacao:'PENDENTE',
+        pedido_id: pid, material_id: matId,
+        status:'COMPRAR', situacao:'PENDENTE',            // ← os DOIS, sempre
         qtd_a_comprar: ciNum(i.qtd), valor_unitario: ciNum(i.valor_orcado),
         observacao: 'Conserto: ' + (i.defeito || 'sem defeito descrito') });
       const oid = ord && ord[0] && ord[0].id;
-      if(oid) await sbFetch(`manutencao_itens?id=eq.${i.id}`,'PATCH',{ ordem_id: oid });
+      if(!oid) throw new Error('a linha de "' + ((ciPeca(i.peca_id)||{}).nome || 'peça') + '" não foi criada');
+      await sbFetch(`manutencao_itens?id=eq.${i.id}`,'PATCH',{ ordem_id: oid });
     }
     await sbFetch(`remessas?id=eq.${rid}`,'PATCH',{ status:'ENVIADA' });
     toast('Pedido #' + pid + ' na fila de aprovação ✓','sucesso');
     ciCarregar();
-  }catch(e){ toast('Erro ao enviar: '+e.message,'erro'); }
+  }catch(e){
+    // desfaz o pedido pela metade, para a fila de aprovação não encher de lixo
+    let limpou = false;
+    if(pid){
+      try{
+        await sbFetch('ordens_compra?pedido_id=eq.'+pid,'DELETE');
+        await sbFetch('manutencao_itens?remessa_id=eq.'+rid+'&ordem_id=not.is.null','PATCH',{ ordem_id:null });
+        await sbFetch('pedidos?id=eq.'+pid,'DELETE');
+        const sobrou = await sbFetch('pedidos?select=id&id=eq.'+pid+'&limit=1');
+        limpou = !(sobrou && sobrou.length);
+      }catch(e2){ limpou = false; }
+    }
+    toast('Erro ao enviar: ' + (e.message || e)
+      + (pid ? (limpou ? ' — o pedido #' + pid + ' foi desfeito, nada ficou na fila.'
+                       : ' — ⚠ o pedido #' + pid + ' ficou na fila SEM itens: avise, é preciso apagar à mão.') : ''),'erro');
+    if(pid) ciCarregar();
+  }
 }
 
 // ── o retorno: as três coisas que acontecem de verdade ───────────────
