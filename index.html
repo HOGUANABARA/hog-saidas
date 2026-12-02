@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.229 · as três telas de LIO aparecem no menu</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.230 · o bisturi tem dono: a técnica confere antes de enviar</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -3724,6 +3724,30 @@ async function lancConferir(medico, data, tipos){
       }
     }
   }catch(e){ console.warn('conferência do padrão no lançamento:', e); }
+
+  // 3) v4.230 — O BISTURI TEM DONO. Ela, 02/12: "difícil Dr. Nilson usar
+  //    nacional, então quando acontecer, antes de fechar a tela coloque a
+  //    pergunta para a técnica que está lançando".
+  //    Medido nos últimos 120 dias antes de escrever: o IMPORT (38) é quase
+  //    todo do Dr. Nilson — 114 un contra 30 do Dr. Lucas — e o NACIONAL (40) é
+  //    quase todo do Dr. Lucas — 177 contra 61. **Quase, não sempre**: o Nilson
+  //    aparece com nacional em 12 lançamentos nesse período. Por isso é
+  //    PERGUNTA na conferência, e não trava — travar impediria o lançamento
+  //    certo das vezes em que acontece de verdade.
+  try{
+    const ehNilson = /nilson/i.test(String(medico||''));
+    if(ehNilson){
+      let nac = 0;
+      for(const item of materiaisTabela){
+        const q = item.qtds.reduce((a,x)=>a+(parseFloat(x)||0),0);
+        if(!q) continue;
+        const mat = (typeof resolverMaterial==='function') ? resolverMaterial(item.nome) : null;
+        if(mat && mat.id===40) nac += q;
+      }
+      if(nac>0) linhas.push('🔪 BISTURI 2.75 NACIONAL ('+nac+' un) num período do Dr. Nilson — '
+        + 'o dele é o IMPORT. Foi nacional mesmo?');
+    }
+  }catch(e){ console.warn('conferência do bisturi:', e); }
 
   if(!linhas.length) return true;               // nada a conferir: segue direto
   // teto de 8 linhas: o painel tem de caber sem rolar
