@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.230 · o bisturi tem dono: a técnica confere antes de enviar</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.231 · o retorno da remessa em dois momentos: o CC confere o lote, você aprova, o ADM lança a nota</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -1641,36 +1641,56 @@ details[open] summary { margin-bottom: 6px; }
      Nível 1: registra sem senha. Só a perda definitiva pede assinatura. -->
 <style>
   #aba-remessas .rm-card, #aba-instrumentais .rm-card{background:#fff;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.08);margin-bottom:16px;overflow:hidden}
-  #aba-remessas .rm-head, #aba-instrumentais .rm-head{padding:11px 16px;font-weight:700;font-size:13.5px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;color:#fff}
-  #aba-remessas .rm-head, #aba-instrumentais .rm-head.laranja{background:#E67E22}
-  #aba-remessas .rm-head, #aba-instrumentais .rm-head.azul{background:var(--azul-medio)}
-  #aba-remessas .rm-head, #aba-instrumentais .rm-head.roxo{background:#6f42c1}
-  #aba-remessas .rm-head, #aba-instrumentais .rm-head.verm{background:var(--vermelho)}
-  #aba-remessas .rm-head, #aba-instrumentais .rm-head.cinza{background:var(--cinza-5)}
+  /* v4.231 — a vírgula estava DEPOIS do seletor errado ("#aba-remessas .rm-head,
+     #aba-instrumentais .rm-head.roxo"), então dentro da aba de remessas toda
+     faixa recebia a última cor da lista (cinza) e todo botão ficava azul — o
+     verde de confirmar e o vermelho de baixar incluídos. Os modificadores de
+     cor agora valem nas DUAS abas, e no modal (que nasce no body, fora da aba),
+     que até aqui saía sem cor nenhuma. */
+  .rm-head{padding:11px 16px;font-weight:700;font-size:13.5px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;color:#fff;background:var(--azul-medio)}
+  .rm-head.laranja{background:#E67E22}
+  .rm-head.azul{background:var(--azul-medio)}
+  .rm-head.roxo{background:#6f42c1}
+  .rm-head.verm{background:var(--vermelho)}
+  .rm-head.verde{background:var(--verde)}
+  .rm-head.cinza{background:var(--cinza-5)}
   #aba-remessas .rm-count, #aba-instrumentais .rm-count{font-size:11px;font-weight:600;background:rgba(255,255,255,.22);padding:2px 9px;border-radius:20px}
   #aba-remessas table{width:100%;border-collapse:collapse;font-size:12px}
   #aba-remessas thead th{text-align:left;padding:7px 10px;font-size:10px;text-transform:uppercase;color:var(--cinza-4);border-bottom:1px solid var(--cinza-2);background:var(--cinza-1)}
   #aba-remessas tbody td{padding:7px 10px;border-bottom:1px solid var(--cinza-1);vertical-align:middle}
   #aba-remessas .rm-empty, #aba-instrumentais .rm-empty{text-align:center;padding:22px;color:var(--cinza-4);font-size:13px}
-  #aba-remessas .rm-b, #aba-instrumentais .rm-b{border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--fonte);color:#fff;background:var(--azul-medio)}
-  #aba-remessas .rm-b, #aba-instrumentais .rm-b.verde{background:var(--verde)}
-  #aba-remessas .rm-b, #aba-instrumentais .rm-b.laranja{background:#E67E22}
-  #aba-remessas .rm-b, #aba-instrumentais .rm-b.roxo{background:#6f42c1}
-  #aba-remessas .rm-b, #aba-instrumentais .rm-b.claro{background:var(--azul-claro);color:var(--azul)}
-  #aba-remessas .rm-b, #aba-instrumentais .rm-b.perigo{background:#FDEDEC;color:var(--vermelho);border:1px solid var(--vermelho)}
-  #aba-remessas .rm-b, #aba-instrumentais .rm-b:hover{opacity:.9}
-  #aba-remessas .rm-n, #aba-instrumentais .rm-n{width:74px;border:1.5px solid var(--cinza-2);border-radius:6px;padding:5px 7px;font-size:12px;font-family:var(--fonte)}
+  .rm-b{border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--fonte);color:#fff;background:var(--azul-medio)}
+  .rm-b.verde{background:var(--verde)}
+  .rm-b.laranja{background:#E67E22}
+  .rm-b.roxo{background:#6f42c1}
+  .rm-b.claro{background:var(--azul-claro);color:var(--azul)}
+  .rm-b.perigo{background:#FDEDEC;color:var(--vermelho);border:1px solid var(--vermelho)}
+  .rm-b:hover{opacity:.9}
+  .rm-n{width:74px;border:1.5px solid var(--cinza-2);border-radius:6px;padding:5px 7px;font-size:12px;font-family:var(--fonte)}
   #aba-remessas .rm-topo, #aba-instrumentais .rm-topo{background:#fff;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.08);padding:12px 16px;margin-bottom:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-  #aba-remessas .rm-topo, #aba-instrumentais .rm-topo select,#aba-remessas .rm-topo, #aba-instrumentais .rm-topo input{border:1.5px solid var(--cinza-2);border-radius:8px;padding:8px 10px;font-size:13px;font-family:var(--fonte)}
+  #aba-remessas .rm-topo select, #aba-instrumentais .rm-topo select,
+  #aba-remessas .rm-topo input,  #aba-instrumentais .rm-topo input{border:1.5px solid var(--cinza-2);border-radius:8px;padding:8px 10px;font-size:13px;font-family:var(--fonte)}
   #aba-remessas .rm-tiles, #aba-instrumentais .rm-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
   #aba-remessas .rm-tile, #aba-instrumentais .rm-tile{background:#fff;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.08);padding:12px 14px}
-  #aba-remessas .rm-tile, #aba-instrumentais .rm-tile b{display:block;font-size:22px;line-height:1.1}
-  #aba-remessas .rm-tile, #aba-instrumentais .rm-tile span{font-size:11px;color:var(--cinza-4);text-transform:uppercase;font-weight:700}
-  #aba-remessas .rm-aviso, #aba-instrumentais .rm-aviso{background:#FEF9E7;border-left:4px solid #E67E22;padding:10px 14px;font-size:12px;color:#7D6608;border-radius:0 8px 8px 0;margin-bottom:16px;line-height:1.5}
-  #aba-remessas .rm-tag, #aba-instrumentais .rm-tag{font-size:10px;font-weight:700;border-radius:10px;padding:2px 8px;white-space:nowrap}
-  #aba-remessas .rm-tag, #aba-instrumentais .rm-tag.ok{background:#EAF7EE;color:var(--verde)}
-  #aba-remessas .rm-tag, #aba-instrumentais .rm-tag.falta{background:#FDEDEC;color:var(--vermelho)}
-  #aba-remessas .rm-tag, #aba-instrumentais .rm-tag.dinheiro{background:#FDF2E9;color:#D35400}
+  #aba-remessas .rm-tile b, #aba-instrumentais .rm-tile b{display:block;font-size:22px;line-height:1.1}
+  #aba-remessas .rm-tile span, #aba-instrumentais .rm-tile span{font-size:11px;color:var(--cinza-4);text-transform:uppercase;font-weight:700}
+  .rm-aviso{background:#FEF9E7;border-left:4px solid #E67E22;padding:10px 14px;font-size:12px;color:#7D6608;border-radius:0 8px 8px 0;margin-bottom:16px;line-height:1.5}
+  .rm-tag{display:inline-block;font-size:10px;font-weight:700;border-radius:10px;padding:2px 8px;white-space:nowrap;background:var(--cinza-1);color:var(--cinza-5)}
+  .rm-tag.ok{background:#EAF7EE;color:var(--verde)}
+  .rm-tag.falta{background:#FDEDEC;color:var(--vermelho)}
+  .rm-tag.dinheiro{background:#FDF2E9;color:#D35400}
+  .rm-tag.novo{background:#EDE7F6;color:#6f42c1}
+  /* v4.231 — a faixa do LOTE que o fornecedor devolveu (o protocolo) */
+  #aba-remessas .rm-lote-faixa{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;padding:12px 16px;background:#F8F5FF;border-bottom:1px solid var(--cinza-2)}
+  .rm-cmp{display:flex;flex-direction:column;gap:4px}
+  .rm-cmp label{font-size:10px;font-weight:800;color:var(--cinza-4);text-transform:uppercase}
+  .rm-cmp input{border:1.5px solid var(--cinza-2);border-radius:8px;padding:7px 10px;font-size:13px;font-family:var(--fonte)}
+  #aba-remessas tr.rm-lt-off td{color:var(--cinza-4)}
+  #aba-remessas tr.rm-lt-on{background:#F6FCF8}
+  #aba-remessas tr.rm-lt-on td{color:var(--cinza-5)}
+  #aba-remessas input[type=checkbox]{width:17px;height:17px;cursor:pointer;accent-color:var(--verde)}
+  /* o "?" que explica sem virar parágrafo na tela (regra da skill tela-hog) */
+  .dica{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:var(--cinza-2);color:var(--cinza-5);font-size:10px;font-weight:800;cursor:help;margin-left:3px}
   #aba-remessas .rm-filtros, #aba-instrumentais .rm-filtros{background:#fff;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.08);padding:12px 16px;margin-bottom:16px}
   #aba-remessas .rm-flin, #aba-instrumentais .rm-flin{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
   #aba-remessas .rm-flin:last-child, #aba-instrumentais .rm-flin:last-child{margin-bottom:0}
@@ -1758,6 +1778,11 @@ details[open] summary { margin-bottom: 6px; }
 
   <div id="rm-sujos"></div>
   <div id="rm-fora"></div>
+  <!-- v4.231 — o retorno em dois momentos: o lote que o fornecedor devolveu (1),
+       os lotes já lançados com a situação de cada um, e a nota por cima dos
+       aprovados (3). Sem o SQL 174 os dois ficam vazios e o fluxo antigo volta. -->
+  <div id="rm-lotes"></div>
+  <div id="rm-dev-nf"></div>
   <div id="rm-aguardando-nf"></div>
   <div id="rm-falta-cobrar"></div>
   <div id="rm-pend-fisica"></div>
@@ -1799,6 +1824,9 @@ details[open] summary { margin-bottom: 6px; }
 </style>
 <div id="aba-aprovarpedido" class="container" style="display:none">
   <p style="font-size:12px;color:var(--cinza-4);margin-bottom:14px">🔏 Pedidos decididos que ainda não foram aprovados formalmente. Aprovar aqui libera o pedido para a etapa de Receber NF.</p>
+  <!-- v4.231 — a devolução do reprocessamento entra na MESMA fila: o CC confere
+       quantidade e valor do lote, ela aprova aqui, e só então a NF é lançada. -->
+  <div id="ap-devolucoes"></div>
   <div id="ap-corpo"><div class="ap-empty">Carregando pedidos...</div></div>
 </div>
 
@@ -12987,6 +13015,11 @@ async function rcRegistrarExtravio(){
 // ═══ ABA APROVAR PEDIDO v3.2 — aprovação formal por pedido · histórico da cotação · PDF comparativo ═══
 let apPedidos = []; // [{pedido, itens:[ordens_compra]}]
 let apHist = {};    // cotacao_id -> [{item, opcoes:[...]}]
+// v4.231 — as devoluções de reprocessamento esperando aprovação. Ela, 08/12:
+// "isso deve ir para aprovação como se fosse o pedido" + "deixe os pedidos para
+// aprovação" — então o lote conferido pelo CC cai NESTA fila, com os mesmos
+// botões: ✓ Aprovar / ✗ Recusar.
+let apDevs = [];
 
 // Editar quantidade/valor — usada aqui, em 📦 Pedidos e em Receber NF
 // (resolve o caso "fornecedor avisou que não vai conseguir entregar a quantidade combinada")
@@ -13020,9 +13053,111 @@ async function ordemEditarQtd(ordemId, recarregarFn){
 
 function apTotalItens(b){ return b.itens.reduce((s,o)=>s+Math.max(0,((o.qtd_a_comprar||0)*(o.valor_unitario||0))-(Number(o.desconto)||0)),0); }
 
+// ═══ v4.231 — PASSO 2: A DEVOLUÇÃO DO REPROCESSAMENTO NA FILA DOS PEDIDOS ═══
+// O CC conferiu o lote (quantidade e valor) e mandou para cá. Aprovar libera a
+// NF; recusar devolve o lote ao CC, que refaz a conferência — e nesse caminho a
+// entrada no livro é desfeita, porque conferência errada não pode ficar de pé.
+async function apDevCarregar(){
+  const box = document.getElementById('ap-devolucoes'); if(!box) return;
+  try{
+    apDevs = (await sbFetch('remessa_devolucoes?select=*,remessa_devolucao_itens(*,remessa_bens(nome)),'
+      + 'remessas(numero_bloco,tipo,fornecedor_id)&status=eq.AGUARDANDO_APROVACAO&order=id.asc&limit=100')) || [];
+  }catch(e){ apDevs = []; box.innerHTML=''; return; }   // sem o SQL 174 a fila nem existe
+  apDevRender();
+}
+function apDevRender(){
+  const box = document.getElementById('ap-devolucoes'); if(!box) return;
+  if(!apDevs.length){ box.innerHTML=''; return; }
+  const esc = s => (''+(s==null?'':s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const dt  = d => { if(!d) return '—'; const p=(''+d).slice(0,10).split('-'); return p.length===3?`${p[2]}/${p[1]}/${p[0]}`:d; };
+  const linhas = apDevs.map(d=>{
+    const r = d.remessas||{};
+    const its = (d.remessa_devolucao_itens||[]);
+    const resumo = its.map(it=>((it.remessa_bens&&it.remessa_bens.nome)||('bem #'+it.bem_id))+' '+Number(it.qtd||0)).join(' · ');
+    const semValor = its.filter(it=>it.valor_unitario==null).length;
+    return `<tr>
+      <td><b>Lote ${esc(d.lote||('#'+d.id))}</b><div class="ap-obs">por ${esc(d.recebido_por||d.criado_por||'—')} · entregue ${dt(d.data_entrega)}</div></td>
+      <td>${rcNomeFornecedor(r.fornecedor_id)}</td>
+      <td>♻️ Reprocessamento — remessa <b>${esc(r.numero_bloco||('#'+d.remessa_id))}</b>${d.pedido_esteril?`, pedido ${esc(d.pedido_esteril)}`:''}
+        <span class="ap-obs">${esc(resumo)}</span>
+        ${semValor?`<span class="ap-obs" style="color:var(--vermelho)">⚠️ ${semValor} item(ns) sem R$/un — a nota não terá com o que ser conferida</span>`:''}</td>
+      <td style="text-align:center;font-weight:700">${Number(d.qtd_pecas||0)}</td>
+      <td style="text-align:right;font-weight:800">${d.valor_conferido==null?'—':('R$ '+Number(d.valor_conferido).toFixed(2).replace('.',','))}</td>
+      <td style="white-space:nowrap;text-align:right">
+        <button class="ap-btn-editar" onclick="apDevVer(${d.id})">👁 ver detalhe</button>
+        <button class="ap-btn-rejeitar" onclick="apDevRecusar(${d.id})">✗ Recusar</button>
+        <button class="ap-btn-aprovar" onclick="apDevAprovar(${d.id})">✓ Aprovar</button>
+      </td></tr>`;
+  }).join('');
+  box.innerHTML = `<div class="ap-grupo">
+    <div class="ap-ghead"><span>♻️ Devoluções de reprocessamento <span style="font-size:11px;font-weight:600;opacity:.85">· conferidas pelo CC, esperando a sua aprovação</span></span>
+      <span class="ap-count">${apDevs.length} na fila</span></div>
+    <div style="padding:9px 16px;background:#FEF9E7;border-bottom:1px solid var(--cinza-2);font-size:11.5px;color:#7D6608;line-height:1.5">
+      O material <b>já está em casa</b> — o CC deu baixa quando a Sterileno entregou. Aqui você aprova <b>quantidade e valor</b>.
+      Depois de aprovado o lote fica <b>aguardando a NF</b>, e uma nota pode cobrir vários lotes.
+      <b>Recusar</b> devolve o lote ao CC e desfaz a entrada no livro, para a conferência ser refeita.</div>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Lote</th><th>Fornecedor</th><th>Do que se trata</th><th style="text-align:center">Peças</th><th style="text-align:right">Valor</th><th></th></tr></thead>
+      <tbody>${linhas}</tbody></table></div></div>`;
+}
+function apDevVer(devId){
+  const d = apDevs.find(x=>x.id===devId); if(!d) return;
+  const its = (d.remessa_devolucao_itens||[]);
+  const nome = it => (it.remessa_bens&&it.remessa_bens.nome)||('bem #'+it.bem_id);
+  const money = v => v==null?'—':('R$ '+Number(v).toFixed(2).replace('.',','));
+  const txt = its.map(it=>{
+    const q=Number(it.qtd||0), f=Number(it.qtd_fisica||0), rp=Number(it.qtd_reprovada||0);
+    const volta = f===0 ? ' · já estava em casa' : (f!==q ? (' · voltou '+f+' nesta entrega') : '');
+    return '• '+nome(it)+': cobra '+q+volta+(rp?(' · reprovada '+rp):'')
+      +' · '+money(it.valor_unitario)+' = '+money(q*Number(it.valor_unitario||0))
+      +(it.observacao?('\n   '+it.observacao):'');
+  }).join('\n');
+  alert('Lote '+(d.lote||('#'+d.id))+' — remessa '+((d.remessas&&d.remessas.numero_bloco)||('#'+d.remessa_id))+'\n'
+    +(d.pedido_esteril?('Pedido de esterilização '+d.pedido_esteril+'\n'):'')
+    +'Entregue em '+(d.data_entrega||'—')+', recebido por '+(d.recebido_por||'—')+'\n\n'
+    +txt+'\n\nTotal: '+Number(d.qtd_pecas||0)+' peça(s) · '+money(d.valor_conferido));
+}
+async function apDevAprovar(devId){
+  const d = apDevs.find(x=>x.id===devId); if(!d) return;
+  const r = d.remessas||{};
+  const money = v => v==null?'—':('R$ '+Number(v).toFixed(2).replace('.',','));
+  if(!confirm('Aprovar o lote '+(d.lote||('#'+d.id))+'?\n\n'
+    +'🏪 '+rcNomeFornecedor(r.fornecedor_id)+' · remessa '+(r.numero_bloco||('#'+d.remessa_id))+'\n'
+    +Number(d.qtd_pecas||0)+' peça(s) · '+money(d.valor_conferido)+'\n\n'
+    +'Depois de aprovar, o lote fica AGUARDANDO A NF — a nota é lançada no livro de remessas, e pode cobrir mais de um lote.')) return;
+  const quem = prompt('Aprovado por:','Evelise (Gestora)');
+  if(quem===null) return;
+  try{
+    const ok = await sbFetch('remessa_devolucoes?id=eq.'+devId+'&status=eq.AGUARDANDO_APROVACAO','PATCH',
+      { status:'APROVADA', aprovado_por:(quem.trim()||'Evelise (Gestora)'), aprovado_em:new Date().toISOString() });
+    if(Array.isArray(ok) && !ok.length){ toast('Este lote já saiu da fila — alguém mexeu nele. Atualize a tela.','erro'); apDevCarregar(); return; }
+    toast('Lote '+(d.lote||('#'+d.id))+' aprovado ✓ — aguardando a NF, no livro de remessas.','sucesso');
+    apDevCarregar();
+  }catch(e){ toast('Erro ao aprovar: '+(e.message||e),'erro'); }
+}
+async function apDevRecusar(devId){
+  const d = apDevs.find(x=>x.id===devId); if(!d) return;
+  const motivo = prompt('Por que este lote está sendo recusado?\n(o CC vai ler isto para refazer a conferência)','');
+  if(motivo===null) return;
+  if(!motivo.trim()){ toast('Escreva o motivo — é o que o CC tem para corrigir.','erro'); return; }
+  if(!confirm('Recusar o lote '+(d.lote||('#'+d.id))+'?\n\n'
+    +'• o lote volta para o CC, no livro de remessas;\n'
+    +'• lá o botão "↩ refazer a conferência" desfaz a entrada no livro e as peças voltam para FORA;\n'
+    +'• nada sai do estoque de consumo — reprocessado não é estoque.\n\n'
+    +'Motivo: '+motivo.trim())) return;
+  try{
+    const ok = await sbFetch('remessa_devolucoes?id=eq.'+devId+'&status=eq.AGUARDANDO_APROVACAO','PATCH',
+      { status:'RECUSADA', recusa_motivo:motivo.trim(), aprovado_por:null, aprovado_em:null });
+    if(Array.isArray(ok) && !ok.length){ toast('Este lote já saiu da fila. Atualize a tela.','erro'); apDevCarregar(); return; }
+    toast('Lote recusado — o CC vai refazer a conferência.','sucesso');
+    apDevCarregar();
+  }catch(e){ toast('Erro ao recusar: '+(e.message||e),'erro'); }
+}
+
 async function apCarregar(){
   const corpo=document.getElementById('ap-corpo');
   corpo.innerHTML = '<div class="ap-empty">Carregando pedidos...</div>';
+  apDevCarregar();   // v4.231 — a fila das devoluções carrega em paralelo
   try{
     if(!catalogoMateriais.length){ catalogoMateriais=(await sbFetch('materiais?select=id,nome&limit=5000'))||[]; }
     if(!coFornecedores.length){ coFornecedores=(await sbFetch('fornecedores?select=id,nome&order=nome.asc'))||[]; }
@@ -13065,7 +13200,11 @@ async function apSalvarJustItem(ordemId, valor){
 function apRenderizar(){
   const corpo=document.getElementById('ap-corpo');
   if(!apPedidos.length){
-    corpo.innerHTML = '<div class="ap-empty">Nenhum pedido aguardando aprovação. ✓<br><span style="font-size:12px">Pedidos chegam aqui quando enviados na aba 📦 Pedidos.</span></div>';
+    // v4.231 — com devolução na fila, dizer "nenhum" seria mentira: o cartão
+    // delas está logo acima.
+    corpo.innerHTML = apDevs.length
+      ? '<div class="ap-empty">Nenhum <b>pedido de compra</b> aguardando aprovação — só as devoluções acima. ✓</div>'
+      : '<div class="ap-empty">Nenhum pedido aguardando aprovação. ✓<br><span style="font-size:12px">Pedidos chegam aqui quando enviados na aba 📦 Pedidos.</span></div>';
     return;
   }
   corpo.innerHTML = apPedidos.map(b=>{
@@ -19524,6 +19663,9 @@ function relImprimir(){
 // ═══════════════════════════════════════════════════════════════════════════
 let rmBens = [], rmSaldo = [], rmSujos = [], rmRemessas = [], rmPend = [], rmNfPend = [], rmNfLav = [];
 let rmSemBanco = false;   // true quando o SQL da v4.6 ainda não foi rodado
+// v4.231 — os LOTES que o fornecedor devolveu (SQL 174). rmDevSemBanco = true
+// quando o SQL ainda não rodou: aí o fluxo antigo (baixa → nota) volta inteiro.
+let rmDevs = [], rmDevSemBanco = false;
 
 // ── FILTROS DA LISTA (v4.6d) ──────────────────────────────────────────────
 // Duas perguntas diferentes, dois filtros: "de quem é isso?" (fornecedor) e
@@ -19693,6 +19835,13 @@ async function rmCarregar(){
     rmSaldo = saldo || []; rmSujos = sujos || []; rmRemessas = remessas || []; rmPend = pend || []; rmNfPend = nfPend || [];
     await rmCarregarBaixas();   // v4.136 — o que ja foi baixado de cada item (descarte/extravio, sem custo)
     await rmAliasCarregar();    // v4.202 — como o fornecedor chama cada peca, e quanto cobrou da ultima vez
+    // v4.231 — os lotes devolvidos. Sem a tabela (SQL 174) nada quebra: rmDevSemBanco
+    // devolve a tela ao fluxo antigo, em vez de deixar a aba parada.
+    try{
+      rmDevs = (await sbFetch('remessa_devolucoes?select=*,remessa_devolucao_itens(*)'
+        + '&status=in.(AGUARDANDO_APROVACAO,APROVADA,RECUSADA,FATURADA)&order=id.desc&limit=300')) || [];
+      rmDevSemBanco = false;
+    }catch(e){ rmDevs = []; rmDevSemBanco = true; }
     await rmCarregarDesgaste();
     await rmKitCarregar();   // v4.86 — o que tem dentro de cada kit que circula
     // v4.61 — histórico: remessas conferidas + notas de reprocessamento.
@@ -21895,6 +22044,9 @@ function rmRenderizar(){
   rmRenderSujos();
   rmRenderMontagem();
   rmRenderFora();
+  rmRenderBaixaLote();          // v4.231 — passo 1: o CC dá baixa no lote
+  rmRenderLotes();              // v4.231 — os lotes já lançados e a situação de cada um
+  rmRenderDevNf();              // v4.231 — passo 3: a nota por cima dos lotes aprovados
   rmRenderAguardandoNf();
   rmRenderFaltaCobrar();        // v4.135
   rmRenderPendFisica();
@@ -21963,7 +22115,11 @@ function rmRenderMontagem(){
 function rmRenderFora(){
   const box = document.getElementById('rm-fora');
   if(!rmMostra('FORA')){ box.innerHTML=''; return; }
-  const enviadas = rmRemessas.filter(r=>r.status==='ENVIADA' && rmRemessaPassa(r));
+  // v4.231 — no óxido de etileno quem desenha o retorno é o cartão do LOTE
+  // (rmRenderBaixaLote). Aqui ficam a lavanderia e, sem o SQL 174, tudo.
+  if(rmDevNovo() && rmVista==='ESTERILIZACAO'){ box.innerHTML=''; return; }
+  const enviadas = rmRemessas.filter(r=>r.status==='ENVIADA' && rmRemessaPassa(r)
+    && !(rmDevNovo() && r.tipo==='ESTERILIZACAO'));
   if(!enviadas.length){
     box.innerHTML = `<div class="rm-card"><div class="rm-head roxo"><span>🚚 Fora de casa</span><span class="rm-count">0</span></div>
       <div class="rm-empty">Nada fora de casa. Tudo que saiu já voltou. ✓</div></div>`;
@@ -22001,7 +22157,11 @@ function rmRenderFora(){
 function rmRenderAguardandoNf(){
   const box = document.getElementById('rm-aguardando-nf');
   if(!rmMostra('NOTA')){ box.innerHTML=''; return; }
-  const retornadas = rmRemessas.filter(r=>r.status==='RETORNADA' && rmRemessaPassa(r));
+  // v4.231 — no óxido de etileno a nota entra por cima dos LOTES APROVADOS
+  // (rmRenderDevNf), não remessa por remessa. Este cartão fica para a lavanderia
+  // e para quando o SQL 174 não rodou.
+  const retornadas = rmRemessas.filter(r=>r.status==='RETORNADA' && rmRemessaPassa(r)
+    && !(rmDevNovo() && r.tipo==='ESTERILIZACAO'));
   if(!retornadas.length){ box.innerHTML=''; return; }
   box.innerHTML = retornadas.map(r=>{
     const itens = r.remessa_itens||[];
@@ -22048,6 +22208,647 @@ function rmRenderAguardandoNf(){
   }).join('');
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// v4.231 — O RETORNO DA REMESSA EM DOIS MOMENTOS (SQL 174)
+//
+// Ela, 08/12/2026: "a esterileno nao envia tudo de uma vez... A equipe fecha o
+// lote dos itens que está sujo e encaminha. Aí a gente tem lá um print do que
+// foi enviado, um protocolo — eu preciso que esse protocolo seja fixo. Quando
+// eles começam a devolver, preciso de um checkbox nos itens que estão com eles,
+// para eu anotar quais os itens daquele lote que, juntando, podem até com um
+// lote, virar uma nota fiscal. E aí vai tendo um saldo dos itens que eles não
+// enviaram ainda." E depois: "a nota chegou, mas teremos que fazer em dois
+// momentos a entrada. O CC dá a entrada do material e confere quantidade e
+// valor. Isso deve ir para aprovação como se fosse o pedido; depois de aprovado
+// fica aguardando a NF. Quando o CC entregar a NF para o ADM, damos entrada."
+//
+// OS TRÊS MOMENTOS
+//   1 · CC  — dá baixa no LOTE (pedido de esterilização + lote + data + quem
+//             recebeu), marca no checkbox o que veio, confere quantidade e R$/un.
+//             A peça marcada ENTRA EM CASA aqui: ela está fisicamente na casa.
+//   2 · ela — aprova na MESMA fila dos pedidos de compra (aba 🔏 Aprovar Pedido).
+//             Recusar devolve o lote ao CC, que refaz a conferência.
+//   3 · ADM — lança a NFS-e por cima dos lotes APROVADOS. Uma nota pode cobrir
+//             vários lotes; é `remessa_devolucoes.nota_fiscal_id` que permite isso.
+//
+// O LIVRO NÃO MUDA: quem move casa · sujo · fora continua sendo `remessa_mov`.
+// `qtd` do item do lote é o que o fornecedor COBRA (o papel dele) e `qtd_fisica`
+// é o que de fato saiu de "fora de casa" — o lote 26K134 cobrou 63 ponteiras
+// e tinham saído 61, e os dois números precisam caber no mesmo lugar.
+// ═══════════════════════════════════════════════════════════════════════════
+function rmDevNovo(){ return !rmDevSemBanco; }
+function rmPf(v){ const n = Number(String(v==null?'':v).replace(',','.')); return isNaN(n)?0:n; }
+function rmVal(id){ const el=document.getElementById(id); return el ? String(el.value||'') : ''; }
+function rmLoteRemessa(rid){ return rmHistAcha(Number(rid)); }
+function rmDevsDa(rid){ return (rmDevs||[]).filter(d=>Number(d.remessa_id)===Number(rid)); }
+function rmDevFornDe(d){ const r=rmLoteRemessa(d.remessa_id); return r ? Number(r.fornecedor_id) : null; }
+// quanto de um item de remessa já está dentro de um lote VIVO (esperando
+// aprovação ou a nota). O que já virou nota está em `qtd_faturada`.
+function rmEmLote(remessaItemId){
+  let s=0;
+  for(const d of (rmDevs||[])){
+    if(d.status==='RECUSADA' || d.status==='FATURADA') continue;
+    for(const it of (d.remessa_devolucao_itens||[]))
+      if(Number(it.remessa_item_id)===Number(remessaItemId)) s += rmNum(it.qtd);
+  }
+  return s;
+}
+// voltou, e nenhuma nota nem lote cobrou ainda
+function rmACobrar(r,i){ return Math.max(0, rmNum(i.qtd_devolvida) - rmNum(i.qtd_faturada) - rmEmLote(i.id)); }
+const RM_DEV_SIT = {
+  AGUARDANDO_APROVACAO:{ rot:'⏳ aguardando aprovação',        cls:'dinheiro' },
+  APROVADA:            { rot:'✓ aprovado · aguardando a NF',  cls:'ok' },
+  RECUSADA:            { rot:'✗ recusado · refazer',          cls:'falta' },
+  FATURADA:            { rot:'🧾 na nota',                     cls:'ok' },
+};
+// itens de OUTRA remessa que ela trouxe para dentro deste lote (o buraco entre
+// lotes: a peça saiu numa remessa e a Sterileno cobrou junto com a seguinte)
+let rmLoteExtra = {};
+function rmLoteItens(r){
+  const itens = (r.remessa_itens||[]).map(i=>({ i, r }));
+  for(const id of (rmLoteExtra[r.id]||[])){
+    for(const o of (rmRemessas||[])) for(const i of (o.remessa_itens||[]))
+      if(Number(i.id)===Number(id) && Number(o.id)!==Number(r.id)) itens.push({ i, r:o });
+  }
+  return itens;
+}
+function rmLoteMostraLinha(r, i){
+  if(rmAindaFora(r,i) > 0) return true;
+  if(rmACobrar(r,i) > 0) return true;
+  // linha criada só para cobrar (veio no lote e não saiu nesta remessa)
+  return rmNum(i.qtd_enviada)===0 && rmNum(i.qtd_faturada)===0 && rmEmLote(i.id)===0;
+}
+
+// ── PASSO 1 · O CC DÁ BAIXA NO LOTE ───────────────────────────────────────
+function rmRenderBaixaLote(){
+  const box = document.getElementById('rm-lotes'); if(!box) return;
+  if(!rmDevNovo() || (!rmMostra('FORA') && !rmMostra('NOTA'))){ box.innerHTML=''; return; }
+  const abertas = (rmRemessas||[]).filter(r=>r.tipo==='ESTERILIZACAO'
+    && (r.status==='ENVIADA' || r.status==='RETORNADA') && rmRemessaPassa(r));
+  const comAlgo = abertas.filter(r=>rmLoteItens(r).some(({i,r:ro})=>rmLoteMostraLinha(ro,i)));
+  if(!comAlgo.length){
+    box.innerHTML = (rmVista==='ESTERILIZACAO' && rmMostra('FORA'))
+      ? `<div class="rm-card"><div class="rm-head roxo"><span>🚚 Fora de casa</span><span class="rm-count">0</span></div>
+         <div class="rm-empty">Nada fora de casa. Tudo que saiu já voltou e já foi cobrado. ✓</div></div>`
+      : '';
+    return;
+  }
+  box.innerHTML = comAlgo.map(r=>{
+    const dias = r.data_envio ? Math.round((Date.now()-new Date(r.data_envio+'T12:00:00').getTime())/86400000) : null;
+    const totSaiu = (r.remessa_itens||[]).reduce((s,i)=>s+rmNum(i.qtd_enviada),0);
+    const linhas = rmLoteItens(r).filter(({i,r:ro})=>rmLoteMostraLinha(ro,i)).map(({i,r:ro})=>{
+      const fora = rmAindaFora(ro,i), aCob = rmACobrar(ro,i);
+      const sug  = fora>0 ? fora : aCob;
+      const ali  = rmAliasDe(i.bem_id, r.fornecedor_id);
+      const ult  = rmUltCusto[i.bem_id];
+      const deOutra = Number(ro.id)!==Number(r.id);
+      const jaFat = rmNum(i.qtd_faturada);
+      return `<tr id="rm-lt-tr-${i.id}" class="rm-lt-off">
+        <td style="text-align:center"><input type="checkbox" id="rm-lt-chk-${i.id}" onchange="rmLoteLinha(${i.id},${r.id})"
+          title="marque se esta peça está no papel que a Sterileno devolveu"></td>
+        <td>${rmEsc(rmBem(i.bem_id))}
+          ${deOutra?`<span class="rm-tag" title="a peça saiu na remessa ${rmEsc(ro.numero_bloco||('#'+ro.id))} e veio cobrada neste lote">↩ remessa ${rmEsc(ro.numero_bloco||('#'+ro.id))}</span>`:''}
+          ${(fora===0&&aCob>0)?`<span class="rm-tag ok" title="já voltou numa baixa anterior — falta só cobrar">já em casa · falta cobrar ${aCob}</span>`:''}
+          ${(rmNum(i.qtd_enviada)===0&&!deOutra)?`<span class="rm-tag novo" title="entrou só para cobrar: veio no lote e não saiu nesta remessa">não saiu nesta remessa</span>`:''}
+          ${jaFat>0?`<span class="rm-tag" title="nota anterior desta remessa já cobrou">já cobrado ${jaFat}</span>`:''}
+          <div style="margin-top:3px;display:flex;align-items:center;gap:5px"><span style="font-size:11px;color:var(--cinza-4)" title="o nome que o fornecedor usa na nota dele">🏷️ na nota:</span>
+          <input type="text" id="rm-lt-ali-${i.id}" value="${rmEsc(ali)}" placeholder="como aparece no papel dele" title="Escreva o nome que está no papel da Sterileno. O sistema guarda e na próxima vez já vem preenchido — é o de-para que hoje é refeito de cabeça." style="flex:1;min-width:120px;max-width:230px;border:1px dashed var(--cinza-2);border-radius:5px;padding:2px 6px;font-size:11px;font-family:var(--fonte);color:var(--cinza-5)"></div></td>
+        <td style="text-align:center">${rmNum(i.qtd_enviada)||'—'}</td>
+        <td style="text-align:center;font-weight:700;color:${fora>0?'#6f42c1':'var(--cinza-3)'}">${fora||'—'}</td>
+        <td style="text-align:center"><input class="rm-n" type="number" step="any" min="0" id="rm-lt-qtd-${i.id}" value="${sug||''}"
+          oninput="rmLoteTotal(${r.id})" title="a quantidade que ESTE lote cobra — é o número do papel da Sterileno, mesmo quando não bate com o que saiu"></td>
+        <td style="text-align:center"><input class="rm-n" type="number" step="0.01" min="0" id="rm-lt-val-${i.id}" value="${ult===undefined?'':ult}"
+          oninput="rmLoteTotal(${r.id})" placeholder="R$/un" title="${ult===undefined?'este fornecedor ainda não cobrou esta peça':'último valor cobrado por esta peça — confira no papel'}"></td>
+        <td style="text-align:center"><input class="rm-n" type="number" step="any" min="0" id="rm-lt-rep-${i.id}" value="0"
+          title="Voltou, mas o fornecedor reprovou (RNC): não entra em casa — sai do livro com o motivo"></td>
+        <td><input type="text" id="rm-lt-obs-${i.id}" placeholder="ex.: 2 vieram de remessa anterior" style="width:100%;min-width:150px;border:1.5px solid var(--cinza-2);border-radius:6px;padding:5px 7px;font-size:12px;font-family:var(--fonte)"></td>
+        <td style="text-align:right;white-space:nowrap">
+          <button class="rm-b claro" style="padding:3px 8px;font-size:11px" title="era outro item" onclick="rmCorrItem(${ro.id},${i.id})">✏️ item</button>
+          <button class="rm-b claro" style="padding:3px 8px;font-size:11px" title="foi outra quantidade — corrige o enviado e acerta o livro" onclick="rmCorrQtd(${ro.id},${i.id})">✏️ qtd</button>
+          ${fora>0?`<button class="rm-b perigo" style="padding:3px 8px;font-size:11px" title="esta peça não volta mais (não reprocessa ou extravio): sai do inventário de reprocessados, sem custo" onclick="rmBaixaSemCusto(${ro.id}, ${i.id})">➖ não volta</button>`:''}
+        </td></tr>`;
+    }).join('');
+    const hoje = new Date().toISOString().slice(0,10);
+    return `<div class="rm-card">
+      <div class="rm-head roxo"><span>${rmRemessaTitulo(r)}</span>
+        <span class="rm-count">enviada ${rmData(r.data_envio)}${dias!==null?` · ${dias} dia(s) fora`:''} · ${totSaiu} peça(s)</span></div>
+      <div class="rm-lote-faixa">
+        <span class="rm-tag novo">O LOTE QUE ELES DEVOLVERAM</span>
+        <div class="rm-cmp"><label>Pedido de esterilização <span class="dica" title="O número que vem no papel da Sterileno quando eles devolvem. É o protocolo daquela entrega: fica gravado e identifica o lote para sempre.">?</span></label>
+          <input id="rm-lt-ped-${r.id}" value="${rmEsc(r.numero_bloco||'')}" style="width:130px"></div>
+        <div class="rm-cmp"><label>Lote <span class="dica" title="O lote que ele cobra (ex.: 26K134). É por ele que a nota é conferida.">?</span></label>
+          <input id="rm-lt-lote-${r.id}" placeholder="26K134" style="width:110px"></div>
+        <div class="rm-cmp"><label>Data da entrega</label><input type="date" id="rm-lt-data-${r.id}" value="${hoje}"></div>
+        <div class="rm-cmp"><label>Recebido por</label><input id="rm-lt-quem-${r.id}" value="${rmEsc(rmQuem())}" style="width:140px"></div>
+        <button class="rm-b claro" style="margin-left:auto" onclick="rmLoteMarcarTudo(${r.id},true)">☑ Marcar tudo</button>
+        <button class="rm-b claro" onclick="rmLoteMarcarTudo(${r.id},false)">☐ Limpar</button>
+      </div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr>
+          <th style="text-align:center" title="marque o que está no papel que eles devolveram">Voltou?</th><th>Item</th>
+          <th style="text-align:center">Saiu</th><th style="text-align:center">Ainda fora</th>
+          <th style="text-align:center">Qtd neste lote</th><th style="text-align:center">R$/un</th>
+          <th style="text-align:center" title="Voltou, mas o fornecedor reprovou (RNC) — sai do livro">Reprovada</th><th>Observação</th><th></th></tr></thead>
+        <tbody>${linhas}</tbody>
+        <tfoot><tr><td></td><td>Total deste lote</td><td colspan="2"></td>
+          <td colspan="3" style="text-align:center" id="rm-lt-tot-${r.id}">—</td><td colspan="2"></td></tr></tfoot>
+      </table></div>
+      <div style="padding:10px 16px;font-size:12px;color:var(--cinza-5);line-height:1.6">
+        O que você <b>não marcar continua fora</b> e espera o próximo lote. <span id="rm-lt-fica-${r.id}"></span>
+      </div>
+      <div style="padding:0 16px 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="rm-b claro" onclick="rmLoteAddItem(${r.id})" title="a Sterileno cobrou uma peça que não saiu nesta remessa">➕ Veio no lote e não saiu aqui</button>
+        ${r.status==='ENVIADA'?`<button class="rm-b claro" title="a remessa volta para a montagem: aí você troca item, quantidade e bloco, e envia de novo" onclick="rmReabrir(${r.id})">↩ Reabrir</button>`:''}
+        <button class="rm-b claro" onclick="rmCorrBloco(${r.id})">✏️ Nº do bloco</button>
+        <button class="rm-b claro" onclick="rmRemessaPDF(${r.id})">🖨 Romaneio</button>
+        <button class="rm-b claro" onclick="rmProtocolo(${r.id})" title="Papel para o fornecedor assinar na entrega">🖨 Protocolo</button>
+        <button class="rm-b verde" style="margin-left:auto" onclick="rmLoteEnviar(${r.id})">Enviar para aprovação →</button>
+      </div>
+      <div class="rm-aviso" style="margin:0">A peça marcada <b>entra EM CASA agora</b> — ela está fisicamente aqui. A <b>nota só amarra o custo</b> no passo 3, depois da sua aprovação.</div>
+    </div>`;
+  }).join('');
+  comAlgo.forEach(r=>rmLoteTotal(r.id));
+}
+
+function rmLoteLinha(itemId, rid){
+  const tr=document.getElementById('rm-lt-tr-'+itemId), ck=document.getElementById('rm-lt-chk-'+itemId);
+  if(tr && ck) tr.className = ck.checked ? 'rm-lt-on' : 'rm-lt-off';
+  rmLoteTotal(rid);
+}
+function rmLoteMarcarTudo(rid, marcar){
+  const r=rmLoteRemessa(rid); if(!r) return;
+  rmLoteItens(r).forEach(({i})=>{ const ck=document.getElementById('rm-lt-chk-'+i.id); if(ck){ ck.checked=!!marcar; rmLoteLinha(i.id, rid); } });
+}
+// o total e o "fica com eles" recalculam SEM redesenhar — redesenhar tira o
+// foco do campo no meio da digitação (lição da v4.163)
+function rmLoteTotal(rid){
+  const r=rmLoteRemessa(rid); if(!r) return;
+  let pecas=0, valor=0; const fica=[];
+  rmLoteItens(r).forEach(({i,r:ro})=>{
+    const ck=document.getElementById('rm-lt-chk-'+i.id); if(!ck) return;
+    const q = ck.checked ? rmPf(rmVal('rm-lt-qtd-'+i.id)) : 0;
+    const v = rmPf(rmVal('rm-lt-val-'+i.id));
+    if(ck.checked){ pecas+=q; valor+=Math.round(q*v*100)/100; }
+    const resto = Math.max(0, rmAindaFora(ro,i) - Math.min(q, rmAindaFora(ro,i)));
+    if(resto>0) fica.push(rmBem(i.bem_id)+' ('+resto+')');
+  });
+  const tot=document.getElementById('rm-lt-tot-'+rid);
+  if(tot) tot.innerHTML = pecas ? ('<span style="color:var(--verde)">'+pecas+' peça(s)</span> · '+rmMoney(valor)) : '—';
+  const el=document.getElementById('rm-lt-fica-'+rid);
+  if(el) el.innerHTML = fica.length ? ('Fica com o fornecedor: <b>'+rmEsc(fica.join(' · '))+'</b>.') : '<b style="color:var(--verde)">Nada fica com o fornecedor.</b>';
+}
+
+// a Sterileno cobrou peça que não saiu NESTA remessa (o buraco entre lotes)
+async function rmLoteAddItem(rid){
+  const r = rmLoteRemessa(rid); if(!r) return;
+  const bem = await rmEscolherBem('Que peça veio neste lote e não saiu nesta remessa?', b=>b.tipo===r.tipo);
+  if(!bem) return;
+  const jaAqui = (r.remessa_itens||[]).find(i=>Number(i.bem_id)===Number(bem.id));
+  if(jaAqui){ toast('"'+bem.nome+'" já está nesta remessa — marque a linha dele na tabela.','erro'); return; }
+  if((rmLoteExtra[r.id]||[]).some(id=>{
+      for(const o of (rmRemessas||[])) for(const i of (o.remessa_itens||[]))
+        if(Number(i.id)===Number(id) && Number(i.bem_id)===Number(bem.id)) return true;
+      return false; })){
+    toast('"'+bem.nome+'" já está na tabela, trazido de outra remessa.','erro'); return; }
+  // está fora por outra remessa? então o retorno é DE LÁ — é o que fecha o buraco
+  let achou = null;
+  for(const o of (rmRemessas||[])){
+    if(Number(o.id)===Number(r.id) || o.tipo!==r.tipo) continue;
+    for(const i of (o.remessa_itens||[]))
+      if(Number(i.bem_id)===Number(bem.id) && rmAindaFora(o,i)>0 && (!achou || o.id<achou.o.id)) achou={o,i};
+  }
+  if(achou){
+    if(!confirm('"'+bem.nome+'" está fora pela remessa '+(achou.o.numero_bloco||('#'+achou.o.id))+' ('+rmAindaFora(achou.o,achou.i)+' peça(s) fora).\n\nTrazer a linha dela para este lote?\n\nA peça volta para casa pela remessa de origem e a cobrança entra neste lote — é assim que o buraco entre lotes fecha.')) return;
+    rmLoteExtra[r.id] = (rmLoteExtra[r.id]||[]).concat([achou.i.id]);
+    rmRenderizar(); return;
+  }
+  if(!confirm('"'+bem.nome+'" não está fora em nenhuma remessa aberta.\n\nEntra nesta remessa como linha SÓ PARA COBRAR: nada sai nem entra no livro, só o valor que ele cobrou.\n\nConfirmar?')) return;
+  try{
+    await sbFetch('remessa_itens','POST',{ remessa_id:r.id, bem_id:bem.id, qtd_enviada:0, qtd_devolvida:0,
+      observacao:'Entrou só para cobrar — veio no lote e não saiu nesta remessa ('+rmQuem()+', '+rmData(new Date().toISOString().slice(0,10))+')' });
+    toast('Linha criada — marque a quantidade que ele cobrou.','sucesso');
+    rmCarregar();
+  }catch(e){ toast('Não consegui criar a linha: '+(e.message||e),'erro'); }
+}
+
+async function rmLoteEnviar(rid){
+  const r = rmLoteRemessa(rid); if(!r) return;
+  const lote = rmVal('rm-lt-lote-'+rid).trim();
+  const ped  = rmVal('rm-lt-ped-'+rid).trim();
+  const data = rmVal('rm-lt-data-'+rid) || new Date().toISOString().slice(0,10);
+  const quem = rmVal('rm-lt-quem-'+rid).trim() || rmQuem();
+  if(!lote){ toast('Escreva o LOTE do papel da Sterileno — é ele que identifica esta entrega e é por ele que a nota é conferida.','erro'); return; }
+  if((rmDevs||[]).some(d=>d.status!=='RECUSADA' && String(d.lote||'').toUpperCase()===lote.toUpperCase()
+      && Number(d.remessa_id)===Number(rid))){
+    toast('O lote "'+lote+'" já foi lançado nesta remessa. Veja a situação dele na tabela de lotes abaixo.','erro'); return; }
+  const linhas=[];
+  for(const {i,r:ro} of rmLoteItens(r)){
+    const ck=document.getElementById('rm-lt-chk-'+i.id); if(!ck || !ck.checked) continue;
+    const q = rmPf(rmVal('rm-lt-qtd-'+i.id));
+    const v = rmPf(rmVal('rm-lt-val-'+i.id));
+    const rep = rmPf(rmVal('rm-lt-rep-'+i.id));
+    const obs = rmVal('rm-lt-obs-'+i.id).trim();
+    const ali = rmVal('rm-lt-ali-'+i.id);
+    const nome = rmBem(i.bem_id);
+    if(!(q>0)){ toast('"'+nome+'": escreva quantas peças este lote cobra, ou desmarque a linha.','erro'); return; }
+    const fora = rmAindaFora(ro,i);
+    const fisica = Math.min(q, fora);
+    if(rep>fisica){ toast('"'+nome+'": reprovada ('+rep+') passa do que voltou nesta entrega ('+fisica+'). Confira.','erro'); return; }
+    if(rep>0 && !obs){ toast('"'+nome+'": peça reprovada precisa do motivo na observação — o código ou o nº do RNC.','erro'); return; }
+    // o esperado é o que está fora; se a peça já voltou numa baixa anterior, é o
+    // que ainda falta cobrar. Cobrar MAIS que isso é o caso da ponteira (63 × 61)
+    // e precisa de explicação escrita — senão ninguém entende em três semanas.
+    const esperado = fora>0 ? fora : rmACobrar(ro,i);
+    if(q>esperado && !obs){ toast('"'+nome+'": o lote cobra '+q+' e o esperado era '+esperado+'. Escreva na observação de onde vieram as outras.','erro'); return; }
+    linhas.push({ item:i, rem:ro, q, v, rep, obs, ali, fisica });
+  }
+  if(!linhas.length){ toast('Marque o que veio neste lote.','erro'); return; }
+  // ─ confirmação didática: a tela diz exatamente o que vai acontecer ─
+  const td=(x,s)=>'<td style="padding:6px 10px;border-bottom:1px solid var(--cinza-2);'+(s||'')+'">'+x+'</td>';
+  const th=(x,s)=>'<th style="padding:7px 10px;font-size:10px;text-transform:uppercase;color:var(--cinza-4);background:var(--cinza-1);'+(s||'text-align:center')+'">'+x+'</th>';
+  let pecas=0, valor=0, corpo='';
+  linhas.forEach(l=>{
+    pecas+=l.q; valor+=Math.round(l.q*l.v*100)/100;   // centavo arredondado linha a linha, como na nota
+    const casa = l.fisica - l.rep;
+    corpo+='<tr>'+td(rmEsc(rmBem(l.item.bem_id)))
+      +td(l.q,'text-align:center;font-weight:700')
+      +td(l.v?rmMoney(l.v):'<span style="color:var(--vermelho)">sem valor</span>','text-align:center')
+      +td(casa>0?('+'+casa):'—','text-align:center;'+(casa>0?'color:var(--verde);font-weight:700':'color:var(--cinza-3)'))
+      +td(l.rep>0?l.rep:'—','text-align:center;'+(l.rep>0?'color:#B9770E;font-weight:800':'color:var(--cinza-3)'))
+      +td(l.obs?rmEsc(l.obs):'<span style="color:var(--cinza-3)">—</span>','font-size:12px')
+      +'</tr>';
+  });
+  const semValor = linhas.filter(l=>!l.v).length;
+  let ov=document.getElementById('rm-lote-modal');
+  if(!ov){ ov=document.createElement('div'); ov.id='rm-lote-modal'; document.body.appendChild(ov); }
+  valor = Math.round(valor*100)/100;
+  window._rmLotePv = { rid, lote, ped, data, quem, linhas, pecas, valor };
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:36px 16px;overflow:auto';
+  ov.innerHTML='<div style="background:#fff;border-radius:12px;max-width:860px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.3);overflow:hidden">'
+    +'<div class="rm-head roxo"><span>📥 Lote '+rmEsc(lote)+' — remessa '+rmEsc(r.numero_bloco||('#'+r.id))+'</span><button class="rm-b claro" onclick="rmLoteFechar()">✕</button></div>'
+    +'<div style="padding:16px">'
+    +'<div style="font-size:12.5px;color:var(--cinza-5);margin-bottom:10px">Pedido de esterilização <b>'+rmEsc(ped||'—')+'</b> · entregue <b>'+rmData(data)+'</b> · recebido por <b>'+rmEsc(quem)+'</b></div>'
+    +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">'
+    +'<thead><tr>'+th('Item','text-align:left')+th('Cobra')+th('R$/un')+th('Entra em casa')+th('Reprovada')+th('Observação','text-align:left')+'</tr></thead>'
+    +'<tbody>'+corpo+'</tbody>'
+    +'<tfoot><tr><td style="padding:8px 10px;font-weight:800;background:var(--cinza-1);border-top:2px solid var(--cinza-3)">Total do lote</td>'
+    +'<td style="padding:8px 10px;font-weight:800;background:var(--cinza-1);border-top:2px solid var(--cinza-3);text-align:center;color:var(--verde)">'+pecas+'</td>'
+    +'<td colspan="4" style="padding:8px 10px;font-weight:800;background:var(--cinza-1);border-top:2px solid var(--cinza-3)">'+rmMoney(valor)+'</td></tr></tfoot></table></div>'
+    +'<div style="margin-top:12px;font-size:12.5px;line-height:1.7;color:var(--cinza-5)">'
+    +'<div>✅ O que voltou <b>entra em EM CASA agora</b> — a peça está fisicamente aqui.</div>'
+    +'<div>📋 O lote vai para a <b>sua aprovação</b>, na mesma fila dos pedidos de compra (aba 🔏 Aprovar Pedido).</div>'
+    +'<div>🧾 A <b>nota entra depois</b> da aprovação, e pode cobrir mais de um lote.</div>'
+    +(semValor?'<div style="color:var(--vermelho)">⚠️ '+semValor+' item(ns) <b>sem R$/un</b>: o lote vai sem valor neles e a nota não terá com o que ser conferida. Volte e preencha se tiver o papel em mãos.</div>':'')
+    +'</div>'
+    +'<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">'
+    +'<button class="rm-b claro" onclick="rmLoteFechar()">Voltar e corrigir</button>'
+    +'<button class="rm-b verde" onclick="rmLoteExecutar()">Enviar para aprovação ✓</button>'
+    +'</div></div></div>';
+}
+function rmLoteFechar(){ const ov=document.getElementById('rm-lote-modal'); if(ov) ov.remove(); }
+
+async function rmLoteExecutar(){
+  const pv = window._rmLotePv; if(!pv) return;
+  rmLoteFechar();
+  const r = rmLoteRemessa(pv.rid); if(!r) return;
+  const hoje = new Date().toISOString().slice(0,10);
+  let devId = null;
+  try{
+    // 1) o LOTE primeiro. Se o livro mexer e o lote não gravar, a peça entra em
+    //    casa sem ninguém saber de onde — silêncio é pior que erro.
+    const dev = await sbFetch('remessa_devolucoes','POST',{
+      remessa_id:r.id, pedido_esteril:pv.ped||null, lote:pv.lote, data_entrega:pv.data,
+      recebido_por:pv.quem, status:'AGUARDANDO_APROVACAO', qtd_pecas:pv.pecas,
+      valor_conferido:pv.valor||null, criado_por:rmQuem() });
+    devId = dev && dev[0] && dev[0].id;
+    if(!devId) throw new Error('o banco não devolveu o id do lote');
+    await sbFetch('remessa_devolucao_itens','POST', pv.linhas.map(l=>({
+      devolucao_id:devId, remessa_item_id:l.item.id, bem_id:l.item.bem_id,
+      qtd:l.q, qtd_fisica:l.fisica, qtd_reprovada:l.rep,
+      valor_unitario:l.v||null, observacao:l.obs||null })));
+  }catch(e){
+    if(devId){ try{ await sbFetch('remessa_devolucoes?id=eq.'+devId,'DELETE'); }catch(e2){} }
+    toast('Não consegui gravar o lote — nada foi movido no livro. '+(e.message||e),'erro');
+    return;
+  }
+  // 2) agora o livro: o que voltou entra em casa, o reprovado sai
+  const falhas = [];
+  for(const l of pv.linhas){
+    const casa = l.fisica - l.rep;
+    const sufixo = (l.obs?' — '+l.obs:'') + ' — lote '+pv.lote;
+    try{
+      if(l.fisica>0)
+        await sbFetch('remessa_itens?id=eq.'+l.item.id,'PATCH',{ qtd_devolvida: rmNum(l.item.qtd_devolvida) + l.fisica });
+      if(casa>0)
+        await sbFetch('remessa_mov','POST',{ bem_id:l.item.bem_id, tipo:'RETORNO', d_fora:-casa, d_casa:casa,
+          remessa_id:l.rem.id, data:pv.data||hoje, registrado_por:pv.quem,
+          observacao:'Retorno da remessa '+(l.rem.numero_bloco||'#'+l.rem.id)+sufixo });
+      if(l.rep>0)
+        await sbFetch('remessa_mov','POST',{ bem_id:l.item.bem_id, tipo:'PERDA', d_fora:-l.rep,
+          remessa_id:l.rem.id, data:pv.data||hoje, registrado_por:pv.quem,
+          observacao:'REPROVADA pelo fornecedor — remessa '+(l.rem.numero_bloco||'#'+l.rem.id)+sufixo });
+      await rmAliasGravar(l.item.bem_id, r.fornecedor_id, l.ali);
+    }catch(e){ falhas.push(rmBem(l.item.bem_id)+': '+(e.message||e)); }
+  }
+  // 3) a remessa sai de "fora de casa" só quando nada mais está fora
+  try{
+    const its = (await sbFetch('remessa_itens?select=*&remessa_id=eq.'+r.id))||[];
+    const rr = Object.assign({}, r, { remessa_itens: its });
+    const aindaFora = its.some(x=>rmAindaFora(rr,x)>0);
+    await sbFetch('remessas?id=eq.'+r.id,'PATCH',{ status: aindaFora?'ENVIADA':'RETORNADA',
+      data_retorno: pv.data||hoje, recebido_por: pv.quem });
+  }catch(e){ falhas.push('situação da remessa: '+(e.message||e)); }
+  rmLoteExtra[r.id] = [];
+  if(falhas.length) alert('O lote '+pv.lote+' foi gravado e está na fila de aprovação, MAS o livro não aceitou tudo:\n\n'+falhas.join('\n')+'\n\nConfira o saldo desses itens antes de aprovar.');
+  else toast('Lote '+pv.lote+' enviado para aprovação ✓ — '+pv.pecas+' peça(s), '+rmMoney(pv.valor)+'.','sucesso');
+  rmCarregar();
+}
+
+// ── OS LOTES JÁ LANÇADOS, COM A SITUAÇÃO DE CADA UM ───────────────────────
+function rmRenderLotes(){
+  const box = document.getElementById('rm-dev-nf'); if(!box) return;   // ocupa o topo deste container
+  box.innerHTML = '';
+  if(!rmDevNovo()) return;
+  if(!rmMostra('FORA') && !rmMostra('NOTA') && !rmMostra('HISTORICO')) return;
+  const devs = (rmDevs||[]).filter(d=>{ const r=rmLoteRemessa(d.remessa_id); return r && rmRemessaPassa(r); });
+  if(!devs.length) return;
+  const porRem = {};
+  devs.forEach(d=>{ (porRem[d.remessa_id] = porRem[d.remessa_id]||[]).push(d); });
+  const html = Object.keys(porRem).map(rid=>{
+    const r = rmLoteRemessa(rid);
+    const lista = porRem[rid].slice().sort((a,b)=>a.id-b.id);
+    const linhas = lista.map(d=>{
+      const sit = RM_DEV_SIT[d.status] || { rot:d.status, cls:'' };
+      const nf = d.nota_fiscal_id ? (rmHistNf||[]).find(n=>n.id===d.nota_fiscal_id) : null;
+      let acao = `<button class="rm-b claro" style="padding:4px 9px;font-size:11px" onclick="rmDevVer(${d.id})">👁 ver o lote</button>`;
+      if(d.status==='RECUSADA')
+        acao += ` <button class="rm-b perigo" style="padding:4px 9px;font-size:11px" title="desfaz a entrada deste lote no livro e as peças voltam para 'fora', para o CC conferir de novo" onclick="rmDevRefazer(${d.id})">↩ refazer a conferência</button>`;
+      return `<tr>
+        <td><b>${rmEsc(d.lote||('lote #'+d.id))}</b>${d.pedido_esteril?`<div style="font-size:11px;color:var(--cinza-4)">pedido ${rmEsc(d.pedido_esteril)}</div>`:''}</td>
+        <td style="text-align:center">${rmData(d.data_entrega)}</td>
+        <td style="text-align:center;font-weight:700">${rmNum(d.qtd_pecas)}</td>
+        <td style="text-align:right">${rmMoney(d.valor_conferido)}</td>
+        <td><span class="rm-tag ${sit.cls}">${sit.rot}</span>
+          ${d.status==='APROVADA'&&d.aprovado_por?`<div style="font-size:11px;color:var(--cinza-4)">${rmEsc(d.aprovado_por)} · ${rmData(d.aprovado_em)}</div>`:''}
+          ${d.status==='RECUSADA'&&d.recusa_motivo?`<div style="font-size:11px;color:var(--vermelho)">${rmEsc(d.recusa_motivo)}</div>`:''}
+          ${nf?`<div style="font-size:11px;color:var(--cinza-4)">NF ${rmEsc(nf.numero_nf||'')} · ${rmMoney(nf.valor_total)}</div>`:''}</td>
+        <td style="font-size:11px;color:var(--cinza-4)">${rmEsc(d.recebido_por||'—')}</td>
+        <td style="text-align:right;white-space:nowrap">${acao}</td></tr>`;
+    }).join('');
+    return `<div class="rm-card">
+      <div class="rm-head azul"><span>📋 Lotes devolvidos — remessa ${rmEsc(r.numero_bloco||('#'+r.id))}</span>
+        <span class="rm-count">${lista.length} lote(s)</span></div>
+      <div style="padding:9px 16px;background:var(--cinza-1);font-size:12px;color:var(--cinza-5)">
+        O <b>protocolo fica gravado</b>: pedido de esterilização, lote, data da entrega e quem recebeu. É por aqui que se acompanha o lote até a nota.</div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>Lote</th><th style="text-align:center">Entregue</th><th style="text-align:center">Peças</th>
+          <th style="text-align:right">Valor conferido</th><th>Situação</th><th>Recebido por</th><th></th></tr></thead>
+        <tbody>${linhas}</tbody></table></div></div>`;
+  }).join('');
+  box.innerHTML = html;
+}
+
+function rmDevVer(devId){
+  const d = (rmDevs||[]).find(x=>x.id===devId); if(!d) return;
+  const r = rmLoteRemessa(d.remessa_id);
+  const sit = RM_DEV_SIT[d.status] || { rot:d.status, cls:'' };
+  const its = (d.remessa_devolucao_itens||[]);
+  const linhas = its.map(it=>`<tr>
+      <td style="padding:6px 10px;border-bottom:1px solid var(--cinza-2)">${rmEsc(rmBem(it.bem_id))}${it.observacao?`<div style="font-size:11px;color:var(--cinza-4)">${rmEsc(it.observacao)}</div>`:''}</td>
+      <td style="padding:6px 10px;border-bottom:1px solid var(--cinza-2);text-align:center;font-weight:700">${rmNum(it.qtd)}</td>
+      <td style="padding:6px 10px;border-bottom:1px solid var(--cinza-2);text-align:center">${rmNum(it.qtd_fisica)||'—'}</td>
+      <td style="padding:6px 10px;border-bottom:1px solid var(--cinza-2);text-align:center">${rmNum(it.qtd_reprovada)||'—'}</td>
+      <td style="padding:6px 10px;border-bottom:1px solid var(--cinza-2);text-align:right">${rmMoney(it.valor_unitario)}</td>
+      <td style="padding:6px 10px;border-bottom:1px solid var(--cinza-2);text-align:right">${rmMoney(rmNum(it.qtd)*rmNum(it.valor_unitario))}</td></tr>`).join('');
+  let ov=document.getElementById('rm-dev-modal');
+  if(!ov){ ov=document.createElement('div'); ov.id='rm-dev-modal'; document.body.appendChild(ov); }
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:36px 16px;overflow:auto';
+  ov.innerHTML='<div style="background:#fff;border-radius:12px;max-width:760px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.3);overflow:hidden">'
+    +'<div class="rm-head azul"><span>📋 Lote '+rmEsc(d.lote||('#'+d.id))+' — remessa '+rmEsc(r?(r.numero_bloco||('#'+r.id)):('#'+d.remessa_id))+'</span>'
+    +'<button class="rm-b claro" onclick="document.getElementById(\'rm-dev-modal\').remove()">✕</button></div>'
+    +'<div style="padding:16px">'
+    +'<div style="font-size:12.5px;color:var(--cinza-5);line-height:1.8;margin-bottom:10px">'
+    +'Pedido de esterilização <b>'+rmEsc(d.pedido_esteril||'—')+'</b> · entregue <b>'+rmData(d.data_entrega)+'</b> · recebido por <b>'+rmEsc(d.recebido_por||'—')+'</b>'
+    +'<br>Situação: <span class="rm-tag '+sit.cls+'">'+sit.rot+'</span>'
+    +(d.aprovado_por?' · aprovado por <b>'+rmEsc(d.aprovado_por)+'</b> em '+rmData(d.aprovado_em):'')
+    +(d.recusa_motivo?'<br><span style="color:var(--vermelho)">Motivo da recusa: <b>'+rmEsc(d.recusa_motivo)+'</b></span>':'')
+    +'</div>'
+    +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">'
+    +'<thead><tr><th style="padding:7px 10px;font-size:10px;text-transform:uppercase;color:var(--cinza-4);background:var(--cinza-1);text-align:left">Item</th>'
+    +'<th style="padding:7px 10px;font-size:10px;text-transform:uppercase;color:var(--cinza-4);background:var(--cinza-1)">Cobra</th>'
+    +'<th style="padding:7px 10px;font-size:10px;text-transform:uppercase;color:var(--cinza-4);background:var(--cinza-1)" title="o que de fato saiu de fora de casa nesta entrega">Voltou</th>'
+    +'<th style="padding:7px 10px;font-size:10px;text-transform:uppercase;color:var(--cinza-4);background:var(--cinza-1)">Reprov.</th>'
+    +'<th style="padding:7px 10px;font-size:10px;text-transform:uppercase;color:var(--cinza-4);background:var(--cinza-1);text-align:right">R$/un</th>'
+    +'<th style="padding:7px 10px;font-size:10px;text-transform:uppercase;color:var(--cinza-4);background:var(--cinza-1);text-align:right">Total</th></tr></thead>'
+    +'<tbody>'+linhas+'</tbody>'
+    +'<tfoot><tr><td style="padding:8px 10px;font-weight:800;background:var(--cinza-1)">Total do lote</td>'
+    +'<td style="padding:8px 10px;font-weight:800;background:var(--cinza-1);text-align:center">'+rmNum(d.qtd_pecas)+'</td>'
+    +'<td colspan="3" style="background:var(--cinza-1)"></td>'
+    +'<td style="padding:8px 10px;font-weight:800;background:var(--cinza-1);text-align:right">'+rmMoney(d.valor_conferido)+'</td></tr></tfoot></table></div>'
+    +'</div></div>';
+}
+
+// lote recusado por ela: desfaz a entrada no livro e as peças voltam para
+// "fora", para o CC conferir de novo na tela do passo 1
+async function rmDevRefazer(devId){
+  const d = (rmDevs||[]).find(x=>x.id===devId); if(!d) return;
+  if(d.status!=='RECUSADA'){ toast('Só lote recusado volta para o CC.','erro'); return; }
+  const r = rmLoteRemessa(d.remessa_id);
+  const its = (d.remessa_devolucao_itens||[]);
+  if(!confirm('Refazer a conferência do lote '+(d.lote||('#'+d.id))+'?\n\n'
+    +'• o lote é apagado e sai da fila;\n'
+    +'• as peças que tinham entrado em casa voltam para FORA, com o acerto registrado no livro;\n'
+    +'• a tabela do passo 1 volta a mostrar esses itens para você conferir de novo.\n\n'
+    +'Motivo da recusa: '+(d.recusa_motivo||'—'))) return;
+  const hoje = new Date().toISOString().slice(0,10);
+  const falhas = [];
+  for(const it of its){
+    const casa = rmNum(it.qtd_fisica) - rmNum(it.qtd_reprovada);
+    const motivo = 'Lote '+(d.lote||('#'+d.id))+' RECUSADO na aprovação — conferência refeita'
+      + (d.recusa_motivo?(' ('+d.recusa_motivo+')'):'');
+    try{
+      if(it.remessa_item_id && rmNum(it.qtd_fisica)>0){
+        const cur=(await sbFetch('remessa_itens?select=qtd_devolvida&id=eq.'+it.remessa_item_id+'&limit=1'))||[];
+        const atual = cur.length ? rmNum(cur[0].qtd_devolvida) : 0;
+        await sbFetch('remessa_itens?id=eq.'+it.remessa_item_id,'PATCH',{ qtd_devolvida: Math.max(0, atual - rmNum(it.qtd_fisica)) });
+      }
+      if(casa>0)
+        await sbFetch('remessa_mov','POST',{ bem_id:it.bem_id, tipo:'AJUSTE', d_casa:-casa, d_fora:casa,
+          remessa_id:d.remessa_id, data:hoje, registrado_por:rmQuem(), observacao:motivo });
+      if(rmNum(it.qtd_reprovada)>0)
+        await sbFetch('remessa_mov','POST',{ bem_id:it.bem_id, tipo:'AJUSTE', d_fora:rmNum(it.qtd_reprovada),
+          remessa_id:d.remessa_id, data:hoje, registrado_por:rmQuem(), observacao:motivo+' — reprovada desfeita' });
+    }catch(e){ falhas.push(rmBem(it.bem_id)+': '+(e.message||e)); }
+  }
+  try{
+    await sbFetch('remessa_devolucoes?id=eq.'+devId,'DELETE');
+    if(r) await sbFetch('remessas?id=eq.'+d.remessa_id,'PATCH',{ status:'ENVIADA' });
+  }catch(e){ falhas.push('apagar o lote: '+(e.message||e)); }
+  if(falhas.length) alert('Desfiz o lote, mas o livro não aceitou tudo:\n\n'+falhas.join('\n')+'\n\nConfira o saldo desses itens.');
+  else toast('Lote desfeito — confira de novo na tabela do lote.','sucesso');
+  rmCarregar();
+}
+
+// ── PASSO 3 · A NOTA POR CIMA DOS LOTES APROVADOS ─────────────────────────
+function rmRenderDevNf(){
+  const box = document.getElementById('rm-dev-nf'); if(!box) return;
+  if(!rmDevNovo() || !rmMostra('NOTA')) return;
+  const aprov = (rmDevs||[]).filter(d=>d.status==='APROVADA')
+    .filter(d=>{ const r=rmLoteRemessa(d.remessa_id); return r && rmRemessaPassa(r); });
+  if(!aprov.length) return;
+  const porForn = {};
+  aprov.forEach(d=>{ const f=rmDevFornDe(d)||0; (porForn[f]=porForn[f]||[]).push(d); });
+  // ⚠️ as chaves de Object.keys vêm como TEXTO e rcNomeFornecedor compara com ===:
+  // sem o Number aqui o cartão dizia "fornecedor #12" em vez de STERILENO.
+  const nomeForn = id => { id = Number(id);
+    if(typeof rcNomeFornecedor==='function') return rcNomeFornecedor(id);
+    const f=(coFornecedores||[]).find(x=>x.id===id); return f?f.nome:('#'+id); };
+  const html = Object.keys(porForn).map(fid=>{
+    const lista = porForn[fid].slice().sort((a,b)=>a.id-b.id);
+    const pecas = lista.reduce((s,d)=>s+rmNum(d.qtd_pecas),0);
+    const valor = lista.reduce((s,d)=>s+rmNum(d.valor_conferido),0);
+    const linhas = lista.map(d=>{
+      const r = rmLoteRemessa(d.remessa_id);
+      return `<tr>
+        <td style="text-align:center"><input type="checkbox" id="rm-dnf-chk-${d.id}" checked onchange="rmDevNfTotal(${fid})" title="marque os lotes que ESTA nota está cobrando"></td>
+        <td><b>${rmEsc(d.lote||('lote #'+d.id))}</b>${d.pedido_esteril?`<div style="font-size:11px;color:var(--cinza-4)">pedido ${rmEsc(d.pedido_esteril)}</div>`:''}</td>
+        <td>${rmEsc(r?(r.numero_bloco||('#'+r.id)):('#'+d.remessa_id))}</td>
+        <td style="text-align:center">${rmData(d.data_entrega)}</td>
+        <td style="text-align:center;font-weight:700">${rmNum(d.qtd_pecas)}</td>
+        <td style="text-align:right;font-weight:600">${rmMoney(d.valor_conferido)}</td>
+        <td style="font-size:11px;color:var(--cinza-4)">${rmEsc(d.aprovado_por||'—')}${d.aprovado_em?(' · '+rmData(d.aprovado_em)):''}</td>
+        <td style="text-align:right"><button class="rm-b claro" style="padding:4px 9px;font-size:11px" onclick="rmDevVer(${d.id})">👁 ver</button></td></tr>`;
+    }).join('');
+    return `<div class="rm-card">
+      <div class="rm-head cinza"><span>🧾 Aprovados · aguardando a NF — ${rmEsc(nomeForn(fid))}</span>
+        <span class="rm-count">${lista.length} lote(s) · ${pecas} peça(s) · ${rmMoney(valor)}</span></div>
+      <div style="padding:10px 16px;background:#FEF9E7;font-size:12px;color:#7D6608;line-height:1.5">
+        A nota entra por cima dos lotes aprovados — <b>uma nota pode cobrir mais de um lote</b>. Marque quais estão nesta NFS-e.
+        Se o valor da nota <b>não bater</b> com o conferido, ela entra <b>travada para pagamento</b> e a diferença fica escrita no motivo.</div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th style="text-align:center">Nesta nota?</th><th>Lote</th><th>Remessa</th><th style="text-align:center">Entregue</th>
+          <th style="text-align:center">Peças</th><th style="text-align:right">Valor conferido</th><th>Aprovado por</th><th></th></tr></thead>
+        <tbody>${linhas}</tbody>
+        <tfoot><tr><td></td><td colspan="3">Marcado nesta nota</td>
+          <td colspan="2" style="text-align:right" id="rm-dnf-tot-${fid}">—</td><td colspan="2"></td></tr></tfoot>
+      </table></div>
+      <div style="padding:12px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <div class="rm-cmp"><label>Nº da NFS-e</label><input id="rm-dnf-num-${fid}" style="width:140px"></div>
+        <div class="rm-cmp"><label>Emissão</label><input type="date" id="rm-dnf-emi-${fid}"></div>
+        <div class="rm-cmp"><label>Valor da nota</label><input id="rm-dnf-val-${fid}" placeholder="R$" style="width:120px" oninput="rmDevNfTotal(${fid})"></div>
+        <div class="rm-cmp"><label>Vencimento</label><input type="date" id="rm-dnf-venc-${fid}"></div>
+        <button class="rm-b verde" style="margin-left:auto" onclick="rmDevNotaLancar(${fid})">✔ Dar entrada na nota</button>
+      </div>
+    </div>`;
+  }).join('');
+  box.insertAdjacentHTML('beforeend', html);
+  Object.keys(porForn).forEach(fid=>rmDevNfTotal(fid));
+}
+
+function rmDevNfTotal(fid){
+  const sel = (rmDevs||[]).filter(d=>d.status==='APROVADA' && Number(rmDevFornDe(d)||0)===Number(fid))
+    .filter(d=>{ const ck=document.getElementById('rm-dnf-chk-'+d.id); return ck && ck.checked; });
+  const pecas = sel.reduce((s,d)=>s+rmNum(d.qtd_pecas),0);
+  const conf  = sel.reduce((s,d)=>s+rmNum(d.valor_conferido),0);
+  const nota  = rmPf(rmVal('rm-dnf-val-'+fid));
+  const dif   = nota>0 ? (nota-conf) : 0;
+  const el = document.getElementById('rm-dnf-tot-'+fid);
+  if(el) el.innerHTML = '<b>'+pecas+' peça(s) · '+rmMoney(conf)+'</b>'
+    + (Math.abs(dif)>0.009 ? '<div style="font-size:11px;color:var(--vermelho);font-weight:700">nota '+rmMoney(nota)+' · difere '+rmMoney(dif)+'</div>' : '');
+}
+
+async function rmDevNotaLancar(fid){
+  const sel = (rmDevs||[]).filter(d=>d.status==='APROVADA' && Number(rmDevFornDe(d)||0)===Number(fid))
+    .filter(d=>{ const ck=document.getElementById('rm-dnf-chk-'+d.id); return ck && ck.checked; });
+  if(!sel.length){ toast('Marque os lotes que esta nota está cobrando.','erro'); return; }
+  const num = rmVal('rm-dnf-num-'+fid).trim();
+  if(!num){ toast('Informe o número da NFS-e.','erro'); return; }
+  const emissao = rmVal('rm-dnf-emi-'+fid) || null;
+  const venc    = rmVal('rm-dnf-venc-'+fid) || null;
+  const nota    = rmPf(rmVal('rm-dnf-val-'+fid));
+  const conf    = sel.reduce((s,d)=>s+rmNum(d.valor_conferido),0);
+  const pecas   = sel.reduce((s,d)=>s+rmNum(d.qtd_pecas),0);
+  const difere  = nota>0 && Math.abs(nota-conf)>0.009;
+  const lotes   = sel.map(d=>d.lote||('#'+d.id));
+  if(!confirm('Dar entrada na NFS-e '+num+'?\n\n'
+    + sel.length+' lote(s): '+lotes.join(', ')+'\n'
+    + pecas+' peça(s) · conferido pelo CC '+rmMoney(conf)
+    + (nota>0?('\nvalor da nota '+rmMoney(nota)):'\nvalor da nota não informado — entra com o conferido')
+    + (venc?('\nvencimento '+rmData(venc)):'')
+    + (difere
+        ? '\n\n⚠️ A nota NÃO bate com o conferido (diferença '+rmMoney(nota-conf)+'). Ela entra TRAVADA para pagamento, com o motivo escrito.'
+        : '\n\nConferência bateu ✓')
+    + '\n\nOs lotes são encerrados e o custo do reprocessamento entra no livro.')) return;
+  const entrega = sel.map(d=>d.data_entrega).filter(Boolean).sort().pop() || null;
+  let nfId = null;
+  try{
+    const nf = await sbFetch('notas_fiscais','POST',{
+      fornecedor_id: Number(fid) || null,
+      numero_nf: num, data_emissao: emissao, data_entrega: entrega,
+      valor_total: (nota>0?nota:conf) || null,
+      natureza:'SERVICO_REPROCESSAMENTO', confirmada:true,
+      confirmada_por: rmQuem(), confirmada_em: new Date().toISOString(),
+      status:'ENTREGUE',
+      status_pagamento: difere ? 'PENDENTE_TRATATIVA' : 'LIBERADA',
+      motivo_tratativa: difere ? ('Nota '+rmMoney(nota)+' contra '+rmMoney(conf)+' conferidos pelo CC nos lotes '+lotes.join(', ')) : null,
+      remessa_id: sel[0].remessa_id,
+      vencimentos_obs: 'Serviço de reprocessamento — lote(s) '+lotes.join(', ')
+        + (venc?(' · vencimento '+rmData(venc)):'') + '. Não gera entrada de estoque.',
+    });
+    nfId = nf && nf[0] && nf[0].id;
+    if(!nfId) throw new Error('o banco não devolveu o id da nota');
+  }catch(e){ toast('Não consegui registrar a nota — nada foi alterado. '+(e.message||e),'erro'); return; }
+  const falhas = [];
+  for(const d of sel){
+    for(const it of (d.remessa_devolucao_itens||[])){
+      try{
+        if(it.remessa_item_id){
+          const cur=(await sbFetch('remessa_itens?select=id,qtd_enviada,qtd_devolvida,qtd_faturada,valor_unitario&id=eq.'+it.remessa_item_id+'&limit=1'))||[];
+          const c = cur[0]||{};
+          const fatNovo = rmNum(c.qtd_faturada) + rmNum(it.qtd);
+          const dev = rmNum(c.qtd_devolvida), env = rmNum(c.qtd_enviada);
+          let situacao = 'OK';
+          if(env>dev && fatNovo>dev) situacao='FALTA_COBRADA';
+          else if(env>dev)           situacao='FALTA_NAO_COBRADA';
+          else if(fatNovo>dev)       situacao='COBRADO_A_MAIS';
+          await sbFetch('remessa_itens?id=eq.'+it.remessa_item_id,'PATCH',{
+            qtd_faturada:fatNovo, situacao,
+            valor_unitario: (it.valor_unitario!=null ? it.valor_unitario : (c.valor_unitario==null?null:c.valor_unitario)) });
+        }
+        if(it.valor_unitario!=null && rmNum(it.qtd)>0){
+          await sbFetch('remessa_mov','POST',{ bem_id:it.bem_id, tipo:'CUSTO_SERVICO', remessa_id:d.remessa_id,
+            nota_fiscal_id:nfId, valor_unitario:it.valor_unitario, registrado_por:rmQuem(),
+            observacao:'Reprocessamento cobrado na NF '+num+' — lote '+(d.lote||('#'+d.id))+' — '+rmNum(it.qtd)+' un a '+rmMoney(it.valor_unitario) });
+          // v4.26 — o valor cobrado na volta vira o valor de referência da peça
+          const bemV=(rmBens||[]).find(b=>Number(b.id)===Number(it.bem_id));
+          if(bemV && bemV.material_id){ try{ await sbFetch('materiais?id=eq.'+bemV.material_id,'PATCH',{ ultimo_valor_pago:Number(it.valor_unitario) }); }catch(e){} }
+        }
+      }catch(e){ falhas.push(rmBem(it.bem_id)+' (lote '+(d.lote||d.id)+'): '+(e.message||e)); }
+    }
+    try{ await sbFetch('remessa_devolucoes?id=eq.'+d.id,'PATCH',{ status:'FATURADA', nota_fiscal_id:nfId }); }
+    catch(e){ falhas.push('encerrar o lote '+(d.lote||d.id)+': '+(e.message||e)); }
+  }
+  // encerra as remessas que não têm mais nada fora, nada a cobrar e nenhum lote andando
+  const rids = [...new Set(sel.map(d=>Number(d.remessa_id)))];
+  for(const rid of rids){
+    try{
+      const its = (await sbFetch('remessa_itens?select=*&remessa_id=eq.'+rid))||[];
+      const devsAbertas = (await sbFetch('remessa_devolucoes?select=id&remessa_id=eq.'+rid
+        +'&status=in.(AGUARDANDO_APROVACAO,APROVADA)&limit=5'))||[];
+      const rr = { id:rid, remessa_itens:its };
+      if(!devsAbertas.length && rmTudoTratado(rr)){
+        const patch = { status:'CONFERIDA' };
+        const rAtual = rmLoteRemessa(rid);
+        if(rAtual && !rAtual.nota_fiscal_id) patch.nota_fiscal_id = nfId;
+        await sbFetch('remessas?id=eq.'+rid,'PATCH',patch);
+      }
+    }catch(e){ falhas.push('situação da remessa #'+rid+': '+(e.message||e)); }
+  }
+  if(falhas.length) alert('A nota '+num+' foi registrada, MAS parte do fechamento não passou:\n\n'+falhas.join('\n')+'\n\nConfira esses itens antes de encerrar o mês.');
+  else toast((difere?'Nota registrada e TRAVADA para pagamento ⚠️':'Nota registrada ✓')+' — '+sel.length+' lote(s) encerrado(s).','sucesso');
+  rmCarregar();
+}
+
 // ═══ v4.135 — O QUE VOLTOU E NENHUMA NOTA COBROU ════════════════════════════
 // Ela, 23/09: "não fica bom esse processo, ele reabriu uma nota finalizada" +
 // "volte o fechamento da nota com os itens que eram, sem o cassete" +
@@ -22065,7 +22866,10 @@ function rmFaltaCobrar(){
     for(const i of (r.remessa_itens||[])){
       const dev = rmNum(i.qtd_devolvida), fat = rmNum(i.qtd_faturada);
       if(i.situacao==='SEM_COBRANCA') continue;
-      if(dev > fat && r.status!=='RETORNADA') linhas.push({ r, i, falta: dev-fat });
+      // v4.231 — o que já está dentro de um lote (esperando aprovação ou a NF)
+      // não é "falta cobrar": tem dono e está andando.
+      const falta = dev - fat - rmEmLote(i.id);
+      if(falta > 0 && r.status!=='RETORNADA') linhas.push({ r, i, falta });
     }
   }
   return linhas;
