@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.234 · tirar peça da remessa não a deixa limpa: a torneira do sujo negativo está fechada</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.235 · a contagem do livro passou a contar as sujas também — é ela que acerta o buraco</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -1802,8 +1802,10 @@ details[open] summary { margin-bottom: 6px; }
       <button onclick="rmcCarregar()" style="background:var(--azul-claro);color:var(--azul);border:none;border-radius:6px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer;font-family:var(--fonte)">🔄 Atualizar</button>
     </div>
     <div style="background:#F4ECF7;border-left:4px solid #6f42c1;padding:10px 14px;font-size:12px;color:#4A235A;border-radius:0 8px 8px 0;margin-bottom:12px;line-height:1.55">
-      Conte só o que está <b>em casa</b> — limpo, na prateleira, pronto para usar. O que está sujo esperando remessa e o que está fora
-      já têm conta própria e não entram aqui. A <b>cor não divide o saldo</b>: se precisar registrar, escreva na observação da linha.
+      Conte <b>as duas pilhas</b>: as <b>limpas</b>, na prateleira, prontas para usar, e as <b>sujas</b> esperando a próxima remessa.
+      O que está <b>fora, na empresa</b>, não se conta aqui — ele vem dos romaneios. Deixe em branco a coluna que você não contou hoje.
+      A <b>cor não divide o saldo</b>: se precisar registrar, escreva na observação da linha.
+      <br><b>É esta contagem que acerta o sujo negativo</b> — quando ele aparece, quer dizer que a peça foi contada como limpa e enviada de novo, e só a sua contagem resolve.
     </div>
     <div id="rmc-corpo"><div class="inv-empty">Carregando o livro…</div></div>
   </div>
@@ -24826,23 +24828,27 @@ function rmcRenderizar(){
       .map(b=>{
         const s = saldoDe(b.id);
         const rotulo = b.tamanho ? b.tamanho : b.nome;
+        const sujoSist = Number(s.sujo)||0;
+        const cam = (id, bid) => `<input type="number" step="any" min="0" class="rmc-cont" id="${id}"
+                   style="width:78px;border:1.5px solid var(--cinza-2);border-radius:6px;padding:5px 7px;font-size:13px;font-family:var(--fonte);text-align:center"
+                   oninput="rmcDelta(${bid})">`;
         return `<tr data-bem="${b.id}">
-          <td style="font-weight:${b.tamanho?'800':'500'}">${rotulo}</td>
+          <td style="font-weight:${b.tamanho?'800':'500'}">${rotulo}
+            ${Number(s.fora)?`<div style="font-size:11px;color:#6f42c1">${Number(s.fora)} fora, na empresa</div>`:''}</td>
           <td style="text-align:center;color:var(--cinza-4)">${Number(s.em_casa)||0}</td>
-          <td style="text-align:center">
-            <input type="number" step="any" min="0" class="rmc-cont" id="rmc-c-${b.id}"
-                   style="width:80px;border:1.5px solid var(--cinza-2);border-radius:6px;padding:5px 7px;font-size:13px;font-family:var(--fonte);text-align:center"
-                   oninput="rmcDelta(${b.id})"></td>
-          <td style="text-align:center;font-weight:800" id="rmc-d-${b.id}">—</td>
-          <td><input id="rmc-o-${b.id}" placeholder="cor, estado, onde estava…"
-                   style="width:100%;min-width:150px;border:1px dashed var(--cinza-3);border-radius:6px;padding:5px 7px;font-size:11px;font-family:var(--fonte)"></td>
-          <td style="text-align:center;font-size:11px;color:var(--cinza-4)">${Number(s.sujo)||0} sujo · ${Number(s.fora)||0} fora</td>
+          <td style="text-align:center">${cam('rmc-c-'+b.id, b.id)}
+            <div style="font-size:11px;font-weight:800;margin-top:2px" id="rmc-dc-${b.id}">—</div></td>
+          <td style="text-align:center;color:${sujoSist<0?'var(--vermelho)':'var(--cinza-4)'};font-weight:${sujoSist<0?'800':'400'}">${sujoSist}${sujoSist<0?' ⚠️':''}</td>
+          <td style="text-align:center">${cam('rmc-s-'+b.id, b.id)}
+            <div style="font-size:11px;font-weight:800;margin-top:2px" id="rmc-ds-${b.id}">—</div></td>
+          <td><input id="rmc-o-${b.id}" placeholder="onde estava, estado…"
+                   style="width:100%;min-width:130px;border:1px dashed var(--cinza-3);border-radius:6px;padding:5px 7px;font-size:11px;font-family:var(--fonte)"></td>
         </tr>`;
       }).join('');
     html += `<div class="inv-loc-head">${g}</div>
       <table><thead><tr>
-        <th>Item</th><th style="text-align:center">Sistema</th><th style="text-align:center">Contado</th>
-        <th style="text-align:center">Diferença</th><th>Observação</th><th style="text-align:center">Fora de casa</th>
+        <th>Item</th><th style="text-align:center">Limpas no sistema</th><th style="text-align:center">Contei limpas</th>
+        <th style="text-align:center">Sujas no sistema</th><th style="text-align:center">Contei sujas</th><th>Observação</th>
       </tr></thead><tbody>${linhas}</tbody></table>`;
   }
   html += `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px">
@@ -24852,15 +24858,20 @@ function rmcRenderizar(){
   corpo.innerHTML = html;
 }
 
+// v4.235 — a contagem passou a ter DUAS colunas: limpas e sujas. Era o sujo que
+// estava errado no livro, e ele nunca era contado.
 function rmcDelta(bemId){
-  const s = rmcSaldo.find(x=>Number(x.bem_id)===Number(bemId)) || {em_casa:0};
-  const el = document.getElementById('rmc-c-'+bemId);
-  const cel = document.getElementById('rmc-d-'+bemId);
-  if(!el || !cel) return;
-  if(el.value === ''){ cel.textContent = '—'; cel.className = ''; return; }
-  const d = (parseFloat(el.value)||0) - (Number(s.em_casa)||0);
-  cel.textContent = d === 0 ? 'bate ✓' : (d>0 ? '+'+d : String(d));
-  cel.className = d === 0 ? '' : (d>0 ? 'inv-delta-pos' : 'inv-delta-neg');
+  const s = rmcSaldo.find(x=>Number(x.bem_id)===Number(bemId)) || {em_casa:0, sujo:0};
+  const uma = (campo, cel, atual) => {
+    const el = document.getElementById(campo), c = document.getElementById(cel);
+    if(!el || !c) return;
+    if(el.value === ''){ c.textContent = '—'; c.className = ''; return; }
+    const d = (parseFloat(el.value)||0) - (Number(atual)||0);
+    c.textContent = d === 0 ? 'bate ✓' : (d>0 ? '+'+d : String(d));
+    c.className = d === 0 ? '' : (d>0 ? 'inv-delta-pos' : 'inv-delta-neg');
+  };
+  uma('rmc-c-'+bemId, 'rmc-dc-'+bemId, s.em_casa);
+  uma('rmc-s-'+bemId, 'rmc-ds-'+bemId, s.sujo);
 }
 
 async function rmcGravar(){
@@ -24869,32 +24880,48 @@ async function rmcGravar(){
             || localStorage.getItem('hog_registrante') || 'Equipe CC';
   const mudancas = [];
   for(const b of rmcBens){
-    const el = document.getElementById('rmc-c-'+b.id);
-    if(!el || el.value === '') continue;            // não contou: não mexe
-    const contado = parseFloat(el.value);
-    if(isNaN(contado) || contado < 0){ toast('Quantidade inválida em "'+b.nome+'".','erro'); return; }
-    const s = rmcSaldo.find(x=>Number(x.bem_id)===Number(b.id)) || {em_casa:0};
-    const atual = Number(s.em_casa)||0;
+    const elC = document.getElementById('rmc-c-'+b.id);
+    const elS = document.getElementById('rmc-s-'+b.id);
+    const temC = elC && elC.value !== '', temS = elS && elS.value !== '';
+    if(!temC && !temS) continue;                    // não contou: não mexe
+    const s = rmcSaldo.find(x=>Number(x.bem_id)===Number(b.id)) || {em_casa:0, sujo:0};
+    const atualC = Number(s.em_casa)||0, atualS = Number(s.sujo)||0;
+    const contC = temC ? parseFloat(elC.value) : atualC;
+    const contS = temS ? parseFloat(elS.value) : atualS;
+    if(temC && (isNaN(contC) || contC < 0)){ toast('Quantidade de limpas inválida em "'+b.nome+'".','erro'); return; }
+    if(temS && (isNaN(contS) || contS < 0)){ toast('Quantidade de sujas inválida em "'+b.nome+'".','erro'); return; }
     const obs = ((document.getElementById('rmc-o-'+b.id)||{}).value||'').trim();
-    if(contado === atual && !obs) continue;
-    mudancas.push({ bem:b, contado, atual, delta: contado-atual, obs, primeira: atual===0 && !Number(s.sujo) && !Number(s.fora) });
+    const dC = contC - atualC, dS = contS - atualS;
+    if(dC === 0 && dS === 0 && !obs) continue;
+    mudancas.push({ bem:b, contC, contS, atualC, atualS, dC, dS, temC, temS, obs,
+      primeira: atualC===0 && atualS===0 && !Number(s.fora) });
   }
   if(!mudancas.length){ toast('Nada mudou — nenhuma contagem para gravar.',''); return; }
 
-  const resumo = mudancas.slice(0,10).map(m=>`• ${m.bem.nome}: ${m.atual} → ${m.contado}`).join('\n');
-  if(!confirm(`Gravar a contagem de ${mudancas.length} item(ns) do livro?\n\n${resumo}${mudancas.length>10?`\n• +${mudancas.length-10}`:''}\n\nO saldo do livro passa a ser o que você contou. O estoque não é afetado.`)) return;
+  const linha = m => '• '+m.bem.nome+': '
+    + (m.temC ? 'limpas '+m.atualC+' → '+m.contC : 'limpas não contadas')
+    + (m.temS ? ' · sujas '+m.atualS+' → '+m.contS : '');
+  const resumo = mudancas.slice(0,10).map(linha).join('\n');
+  const acertaSujo = mudancas.filter(m=>m.atualS < 0 && m.temS).length;
+  if(!confirm(`Gravar a contagem de ${mudancas.length} item(ns) do livro?\n\n${resumo}${mudancas.length>10?`\n• +${mudancas.length-10}`:''}`
+    + `\n\nO saldo do livro passa a ser o que você contou. O que está FORA, na empresa, não muda — ele vem dos romaneios.`
+    + (acertaSujo ? `\n\n⚠️ ${acertaSujo} peça(s) estão com sujo NEGATIVO e vão ser acertadas por esta contagem.` : '')
+    + `\nO estoque não é afetado.`)) return;
   if(!exigirAssinatura('Contagem do livro de remessas')) return;
 
   let ok = 0;
   try{
     for(const m of mudancas){
-      if(m.delta === 0) continue;
+      if(m.dC === 0 && m.dS === 0) continue;
       await sbFetch('remessa_mov','POST',{
         bem_id: m.bem.id,
         tipo: m.primeira ? 'CARGA_INICIAL' : 'AJUSTE',
-        d_casa: m.delta,
+        d_casa: m.dC,
+        d_sujo: m.dS,
         registrado_por: quem,
-        observacao: (m.primeira ? 'Carga inicial pela contagem' : 'Ajuste de contagem: sistema '+m.atual+', contado '+m.contado)
+        observacao: (m.primeira ? 'Carga inicial pela contagem' : 'Ajuste de contagem')
+                    + (m.temC ? ' · limpas: sistema '+m.atualC+', contado '+m.contC : '')
+                    + (m.temS ? ' · sujas: sistema '+m.atualS+', contado '+m.contS : '')
                     + (m.obs ? ' — '+m.obs : ''),
       });
       ok++;
