@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.233 · cobrou mais do que saiu? o erro é nosso: a saída se acerta sozinha, antes do retorno</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.234 · tirar peça da remessa não a deixa limpa: a torneira do sujo negativo está fechada</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -23623,7 +23623,7 @@ function rmRenderSaldo(){
       <td>${rmEsc(b.nome)}${b.material_id?'':' <span class="rm-tag dinheiro">só no livro</span>'}${rmKitTag(b.bem_id)}</td>
       <td style="font-size:11px;color:var(--cinza-4)">${b.tipo==='LAVANDERIA'?'🧺 lavanderia':'♻️ esterilização'}</td>
       <td style="text-align:center;color:var(--verde);font-weight:700">${rmNum(b.em_casa)}</td>
-      <td style="text-align:center;color:#E67E22">${rmNum(b.sujo)}</td>
+      <td style="text-align:center;color:${rmNum(b.sujo)<0?'var(--vermelho)':'#E67E22'};font-weight:${rmNum(b.sujo)<0?'800':'400'}" ${rmNum(b.sujo)<0?'title="Sujo negativo: a peça foi contada como limpa e depois enviada de novo. O &quot;em casa&quot; desta linha está maior do que a realidade — conte a peça e acerte pelo ✏️ qtd."':''}>${rmNum(b.sujo)}${rmNum(b.sujo)<0?' ⚠️':''}</td>
       <td style="text-align:center;color:#6f42c1;font-weight:700">${rmNum(b.fora)}</td>
       <td style="text-align:center;font-weight:700">${rmNum(b.total)}</td>
       <td style="text-align:right;white-space:nowrap"><button class="rm-b claro" style="padding:3px 8px;font-size:11px" title="corrigir o nome deste bem no livro" onclick="rmBemRenomear(${b.bem_id})">✏️ nome</button> <button class="rm-b claro" style="padding:3px 8px;font-size:11px" title="acertar a quantidade em casa (vira ajuste com data e motivo)" onclick="rmBemQtd(${b.bem_id})">✏️ qtd</button>${rmKitBotoes(b.bem_id)}</td>
@@ -23633,6 +23633,10 @@ function rmRenderSaldo(){
     <div style="padding:9px 16px;background:var(--cinza-1);font-size:12px;color:var(--cinza-5)">
       A diferença entre o que saiu e o que voltou aparece aqui como perda — visível, em vez de virar ajuste sem explicação.
       Para o pijama cirúrgico, é este saldo que diz quando comprar mais.</div>
+    ${(()=>{ const neg = saldoVis.filter(b=>rmNum(b.sujo)<0);
+      return neg.length ? `<div class="rm-aviso" style="margin:0 16px 10px">⚠️ <b>${neg.length} peça(s) com sujo negativo</b> (${rmEsc(neg.map(b=>b.nome+' '+rmNum(b.sujo)).join(' · '))}).
+        Sujo negativo quer dizer que a peça foi contada como limpa e depois enviada de novo: o <b>em casa</b> dessas linhas está <b>maior do que a realidade</b>.
+        Conte a peça e acerte pelo <b>✏️ qtd</b> da linha. A causa foi fechada na v4.234 — o número não cresce mais sozinho.</div>` : ''; })()}
     <div style="overflow-x:auto"><table>
       <thead><tr><th>Bem</th><th>Tipo</th><th style="text-align:center">Em casa</th><th style="text-align:center">Sujo</th><th style="text-align:center">Fora</th><th style="text-align:center">Total</th><th></th></tr></thead>
       <tbody>${linhas}</tbody></table></div>
@@ -24243,6 +24247,39 @@ async function rmAcrescentarItem(remessaId){
 // atualização da página voltava ao valor que veio da fila de sujos. Agora grava
 // ao sair do campo, com o mesmo AJUSTE que o envio fazia (a diferença sai de
 // casa e entra em sujo). O Enviar continua conferindo — e acha diferença zero.
+// ═══ v4.234 — A TORNEIRA DO SUJO NEGATIVO ════════════════════════════════
+// Medido em 10/12/2026 no banco de produção: **71 movimentos, 392 peças**
+// devolvidas de "suja" para "em casa" sem que nada tivesse voltado — e 14 peças
+// com sujo negativo, somando −140. A ponteira I/A sozinha: −72.
+//
+// O DEFEITO, em uma frase: tirar peça da remessa em montagem devolvia TUDO para
+// "em casa", mas a peça continua SUJA — a linha da `remessa_sujos` volta para a
+// fila aberta e vai na remessa seguinte. Aí o ENVIO tira do sujo DE NOVO, e o
+// saldo fica negativo. A peça é contada duas vezes como limpa e some do sujo.
+//
+// A conta certa: da remessa em montagem, só volta para casa o que SAIU DE CASA.
+// Quem veio da fila de sujos continua sujo — nada se move. E o livro sabe
+// exatamente quanto saiu de casa: é a soma dos `d_sujo` positivos lançados por
+// esta remessa (o USO do "acrescentar direto" e o AJUSTE de aumentar a qtd).
+async function rmDeCasaNaMontagem(remessaId, bemId){
+  try{
+    const mv = (await sbFetch('remessa_mov?select=d_sujo&remessa_id=eq.'+remessaId
+      + '&bem_id=eq.'+bemId + '&tipo=in.(USO,AJUSTE)&limit=300')) || [];
+    return mv.reduce((s,m)=>s + rmNum(m.d_sujo), 0);
+  }catch(e){ return 0; }   // sem conseguir ler, não inventa movimento
+}
+// devolve para casa só a parte emprestada de casa; o resto fica sujo, calado
+async function rmVoltaParaCasa(remessaId, bemId, qtdSaindo, motivo){
+  const deCasa = Math.max(0, await rmDeCasaNaMontagem(remessaId, bemId));
+  const volta = Math.min(rmNum(qtdSaindo), deCasa);
+  if(volta <= 0) return 0;
+  await sbFetch('remessa_mov','POST',{ bem_id:bemId, tipo:'AJUSTE', d_casa:volta, d_sujo:-volta,
+    remessa_id:remessaId, registrado_por:rmQuem(),
+    observacao: motivo + ' — ' + volta + ' peça(s) tinham saído de casa e voltam limpas'
+      + (rmNum(qtdSaindo) > volta ? '; as outras ' + (rmNum(qtdSaindo)-volta) + ' continuam sujas, na fila' : '') });
+  return volta;
+}
+
 async function rmQtdMontagem(itemId, valor){
   let alvo=null, dono=null;
   for(const r of rmRemessas){ const i=(r.remessa_itens||[]).find(x=>x.id===itemId); if(i){ alvo=i; dono=r; break; } }
@@ -24257,8 +24294,15 @@ async function rmQtdMontagem(itemId, valor){
   if(dif===0) return;
   try{
     await sbFetch(`remessa_itens?id=eq.${itemId}`,'PATCH',{ qtd_enviada:q });
-    await sbFetch('remessa_mov','POST',{ bem_id:alvo.bem_id, tipo:'AJUSTE', d_casa:-dif, d_sujo:dif, remessa_id:dono.id,
-      registrado_por:rmQuem(), observacao:'Ajuste de quantidade na montagem da remessa '+(dono.numero_bloco||'#'+dono.id)+': '+antes+' → '+q });
+    const rot = 'Ajuste de quantidade na montagem da remessa '+(dono.numero_bloco||'#'+dono.id)+': '+antes+' → '+q;
+    if(dif > 0){
+      // aumentou: a peça a mais não estava na fila, então saiu de casa agora
+      await sbFetch('remessa_mov','POST',{ bem_id:alvo.bem_id, tipo:'AJUSTE', d_casa:-dif, d_sujo:dif,
+        remessa_id:dono.id, registrado_por:rmQuem(), observacao:rot });
+    }else{
+      // v4.234 — diminuiu: só volta para casa o que tinha saído de casa
+      await rmVoltaParaCasa(dono.id, alvo.bem_id, -dif, rot);
+    }
     alvo.qtd_enviada = q;
     toast('Quantidade de "'+rmBem(alvo.bem_id)+'" gravada: '+q+' ✓','sucesso');
   }catch(e){ toast('Erro ao gravar a quantidade: '+e.message,'erro'); }
@@ -24268,20 +24312,28 @@ async function rmTirarItem(itemId){
   let alvo=null, dono=null;
   for(const r of rmRemessas){ const i=(r.remessa_itens||[]).find(x=>x.id===itemId); if(i){ alvo=i; dono=r; break; } }
   if(!alvo) return;
-  if(!confirm('Tirar "'+rmBem(alvo.bem_id)+'" desta remessa?')) return;
+  if(!confirm('Tirar "'+rmBem(alvo.bem_id)+'" desta remessa?\n\nA peça volta para a fila de sujos — ela continua suja, esperando a próxima remessa.')) return;
   try{
-    await sbFetch('remessa_mov','POST',{ bem_id:alvo.bem_id, tipo:'AJUSTE', d_casa:rmNum(alvo.qtd_enviada), d_sujo:-rmNum(alvo.qtd_enviada),
-      remessa_id:dono.id, registrado_por:rmQuem(), observacao:'Tirado da remessa em montagem' });
+    // v4.234 — ANTES isto devolvia TUDO para "em casa", e a peça ia na remessa
+    // seguinte: o envio tirava do sujo de novo e o saldo ficava negativo. Agora
+    // só volta para casa o que tinha saído de casa.
+    await rmVoltaParaCasa(dono.id, alvo.bem_id, rmNum(alvo.qtd_enviada), 'Tirado da remessa em montagem');
     await sbFetch(`remessa_sujos?remessa_id=eq.${dono.id}&bem_id=eq.${alvo.bem_id}`,'PATCH',{ remessa_id:null });
     await sbFetch(`remessa_itens?id=eq.${itemId}`,'DELETE');
+    toast('"'+rmBem(alvo.bem_id)+'" saiu da remessa e voltou para a fila de sujos ✓','sucesso');
     rmCarregar();
   }catch(e){ toast('Erro: '+e.message,'erro'); }
 }
 
 async function rmDesfazerMontagem(remessaId){
   const r = rmRemessas.find(x=>x.id===remessaId); if(!r) return;
-  if(!confirm('Desfazer a remessa '+(r.numero_bloco||'#'+r.id)+'?\n\nOs itens voltam para a fila de sujos.')) return;
+  if(!confirm('Desfazer a remessa '+(r.numero_bloco||'#'+r.id)+'?\n\nOs itens voltam para a fila de sujos — continuam sujos, esperando a próxima remessa.')) return;
   try{
+    // v4.234 — o que tinha saído de casa para entrar nesta remessa volta limpo;
+    // o que veio da fila continua sujo. Antes nada voltava e a peça emprestada
+    // de casa ficava suja para sempre.
+    for(const i of (r.remessa_itens||[]))
+      await rmVoltaParaCasa(remessaId, i.bem_id, rmNum(i.qtd_enviada), 'Montagem desfeita — remessa '+(r.numero_bloco||'#'+r.id));
     await sbFetch(`remessa_sujos?remessa_id=eq.${remessaId}`,'PATCH',{ remessa_id:null });
     await sbFetch(`remessa_itens?remessa_id=eq.${remessaId}`,'DELETE');
     await sbFetch(`remessas?id=eq.${remessaId}`,'DELETE');
@@ -24310,8 +24362,14 @@ async function rmEnviar(remessaId){
       const dif = qtd - rmNum(item.qtd_enviada);
       if(dif !== 0){
         await sbFetch(`remessa_itens?id=eq.${item.id}`,'PATCH',{ qtd_enviada:qtd });
-        await sbFetch('remessa_mov','POST',{ bem_id:item.bem_id, tipo:'AJUSTE', d_casa:-dif, d_sujo:dif, remessa_id:remessaId,
-          registrado_por:rmQuem(), observacao:'Ajuste de quantidade no envio' });
+        if(dif > 0){
+          await sbFetch('remessa_mov','POST',{ bem_id:item.bem_id, tipo:'AJUSTE', d_casa:-dif, d_sujo:dif, remessa_id:remessaId,
+            registrado_por:rmQuem(), observacao:'Ajuste de quantidade no envio' });
+        }else{
+          // v4.234 — tirar peça no envio não a deixa limpa: só volta para casa
+          // o que tinha saído de casa
+          await rmVoltaParaCasa(remessaId, item.bem_id, -dif, 'Ajuste de quantidade no envio');
+        }
       }
       await sbFetch('remessa_mov','POST',{ bem_id:item.bem_id, tipo:'ENVIO', d_sujo:-qtd, d_fora:qtd, remessa_id:remessaId,
         data:hoje, registrado_por:rmQuem(), observacao:'Envio da remessa '+(r.numero_bloco||'#'+remessaId) });
