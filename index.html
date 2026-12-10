@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.231 · o retorno da remessa em dois momentos: o CC confere o lote, você aprova, o ADM lança a nota</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.232 · o que ainda está com o fornecedor, com os dias correndo</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -1782,6 +1782,8 @@ details[open] summary { margin-bottom: 6px; }
        os lotes já lançados com a situação de cada um, e a nota por cima dos
        aprovados (3). Sem o SQL 174 os dois ficam vazios e o fluxo antigo volta. -->
   <div id="rm-lotes"></div>
+  <!-- v4.232 — a lista única do que está com o fornecedor, com os dias correndo -->
+  <div id="rm-com-forn"></div>
   <div id="rm-dev-nf"></div>
   <div id="rm-aguardando-nf"></div>
   <div id="rm-falta-cobrar"></div>
@@ -22045,6 +22047,7 @@ function rmRenderizar(){
   rmRenderMontagem();
   rmRenderFora();
   rmRenderBaixaLote();          // v4.231 — passo 1: o CC dá baixa no lote
+  rmRenderComFornecedor();      // v4.232 — o que ainda está com o fornecedor, com os dias
   rmRenderLotes();              // v4.231 — os lotes já lançados e a situação de cada um
   rmRenderDevNf();              // v4.231 — passo 3: a nota por cima dos lotes aprovados
   rmRenderAguardandoNf();
@@ -22562,6 +22565,85 @@ async function rmLoteExecutar(){
   if(falhas.length) alert('O lote '+pv.lote+' foi gravado e está na fila de aprovação, MAS o livro não aceitou tudo:\n\n'+falhas.join('\n')+'\n\nConfira o saldo desses itens antes de aprovar.');
   else toast('Lote '+pv.lote+' enviado para aprovação ✓ — '+pv.pecas+' peça(s), '+rmMoney(pv.valor)+'.','sucesso');
   rmCarregar();
+}
+
+// ═══ v4.232 — O QUE AINDA ESTÁ COM O FORNECEDOR ═══════════════════════════
+// Ela, 08/12: "onde fica o controle de casos que estão na Sterileno para
+// acompanharmos e dar baixa em caso de não reprocessar?"
+//
+// Até aqui isso estava espalhado: o indicador do topo dizia o total, a coluna
+// "Ainda fora" dizia por linha, e o rodapé do lote dizia o que fica com eles —
+// mas não havia UMA lista do que está lá fora, juntando todas as remessas, com
+// os dias correndo. É o cartão que estava no mockup e não tinha saído.
+//
+// A RÉGUA DO AVISO É MEDIDA, NÃO CHUTADA: nas 10 remessas de esterilização do
+// ano a Sterileno começou a devolver em 2,3 dias na média (mediana 2,5) e o
+// pior caso foi 6 dias — 14/08 (4), 04/09 (1), 11/09 (0), 15/09 (3), 02/10 (3),
+// 10/10 (3), 27/10 (2), 03/11 (6), 09/11 (0), 18/11 (1). Daí os dois cortes.
+const RM_PRAZO_ATENCAO = 4;   // passou da média e da mediana
+const RM_PRAZO_ATRASO  = 7;   // passou do pior caso do ano
+function rmDiasDe(data){
+  if(!data) return null;
+  return Math.round((Date.now() - new Date(data+'T12:00:00').getTime())/86400000);
+}
+function rmRenderComFornecedor(){
+  const box = document.getElementById('rm-com-forn'); if(!box) return;
+  box.innerHTML = '';
+  if(!rmDevNovo() || !rmMostra('FORA')) return;
+  // uma linha por peça POR REMESSA: ela precisa saber de qual envio é
+  const linhas = [];
+  for(const r of (rmRemessas||[])){
+    if(r.tipo!=='ESTERILIZACAO' || !rmRemessaPassa(r)) continue;
+    if(r.status!=='ENVIADA' && r.status!=='RETORNADA') continue;
+    for(const i of (r.remessa_itens||[])){
+      const falta = rmAindaFora(r,i);
+      if(falta>0) linhas.push({ r, i, falta, dias: rmDiasDe(r.data_envio) });
+    }
+  }
+  if(!linhas.length) return;
+  const porForn = {};
+  linhas.forEach(l=>{ const f=Number(l.r.fornecedor_id||0); (porForn[f]=porForn[f]||[]).push(l); });
+  const nomeForn = id => { id=Number(id);
+    if(typeof rcNomeFornecedor==='function') return rcNomeFornecedor(id);
+    const f=(coFornecedores||[]).find(x=>x.id===id); return f?f.nome:('#'+id); };
+  box.innerHTML = Object.keys(porForn).map(fid=>{
+    const lista = porForn[fid].slice().sort((a,b)=>(b.dias||0)-(a.dias||0) || rmBem(a.i.bem_id).localeCompare(rmBem(b.i.bem_id)));
+    const pecas = lista.reduce((s,l)=>s+l.falta,0);
+    const maisVelho = lista.reduce((m,l)=>Math.max(m, l.dias||0), 0);
+    const atrasadas = lista.filter(l=>(l.dias||0) >= RM_PRAZO_ATENCAO).length;
+    const corTopo = maisVelho>=RM_PRAZO_ATRASO ? 'verm' : (maisVelho>=RM_PRAZO_ATENCAO ? 'laranja' : 'roxo');
+    const corpo = lista.map(({r,i,falta,dias})=>{
+      const d = dias===null ? null : dias;
+      const cor = d===null ? 'var(--cinza-4)' : (d>=RM_PRAZO_ATRASO ? 'var(--vermelho)' : (d>=RM_PRAZO_ATENCAO ? '#B9770E' : 'var(--cinza-4)'));
+      const sinal = d===null ? '' : (d>=RM_PRAZO_ATRASO ? '🔴 ' : (d>=RM_PRAZO_ATENCAO ? '🟡 ' : ''));
+      return `<tr>
+        <td>${rmEsc(rmBem(i.bem_id))}</td>
+        <td style="font-size:11px;color:var(--cinza-4)">${rmEsc(r.numero_bloco||('#'+r.id))}<div>enviada ${rmData(r.data_envio)}</div></td>
+        <td style="text-align:center">${rmNum(i.qtd_enviada)}</td>
+        <td style="text-align:center;color:${rmNum(i.qtd_devolvida)?'var(--verde)':'var(--cinza-3)'}">${rmNum(i.qtd_devolvida)||'—'}</td>
+        <td style="text-align:center;font-weight:800;color:#6f42c1">${falta}</td>
+        <td style="text-align:center;font-weight:700;color:${cor}">${sinal}${d===null?'—':(d+' dia'+(d===1?'':'s'))}</td>
+        <td style="text-align:right"><button class="rm-b perigo" style="padding:4px 9px;font-size:11px" title="esta peça não volta mais (não reprocessa ou extravio): sai do inventário de reprocessados, SEM custo — o custo já entrou quando a peça nova foi aberta e quando foi usada" onclick="rmBaixaSemCusto(${r.id}, ${i.id})">➖ não volta mais</button></td>
+      </tr>`;
+    }).join('');
+    return `<div class="rm-card">
+      <div class="rm-head ${corTopo}"><span>🚚 Ainda com a ${rmEsc(nomeForn(fid))}</span>
+        <span class="rm-count">${lista.length} item(ns) · ${pecas} peça(s) · mais antigo há ${maisVelho} dia(s)</span></div>
+      <div style="padding:9px 16px;background:${atrasadas?'#FEF9E7':'var(--cinza-1)'};font-size:12px;color:${atrasadas?'#7D6608':'var(--cinza-5)'};line-height:1.55">
+        ${atrasadas
+          ? `⚠️ <b>${atrasadas} linha(s) passaram do prazo de costume.</b> `
+          : ''}Esta ${rmEsc(nomeForn(fid))} costuma começar a devolver em <b>2 a 3 dias</b> (10 remessas do ano; o pior caso foi 6).
+        Por isso a linha fica <b>🟡 a partir de ${RM_PRAZO_ATENCAO} dias</b> e <b>🔴 a partir de ${RM_PRAZO_ATRASO}</b>.
+        Peça que não volta mais — não reprocessa ou extravio — sai por <b>➖ não volta mais</b>, <b>sem custo</b> e com o motivo registrado.</div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>Item</th><th>Remessa</th><th style="text-align:center">Saiu</th>
+          <th style="text-align:center">Já voltou</th><th style="text-align:center">Falta</th>
+          <th style="text-align:center">Dias fora</th><th></th></tr></thead>
+        <tbody>${corpo}</tbody>
+        <tfoot><tr><td colspan="4" style="text-align:right">Total com a ${rmEsc(nomeForn(fid))}</td>
+          <td style="text-align:center;color:#6f42c1">${pecas}</td><td colspan="2"></td></tr></tfoot>
+      </table></div></div>`;
+  }).join('');
 }
 
 // ── OS LOTES JÁ LANÇADOS, COM A SITUAÇÃO DE CADA UM ───────────────────────
