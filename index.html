@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.232 · o que ainda está com o fornecedor, com os dias correndo</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.233 · cobrou mais do que saiu? o erro é nosso: a saída se acerta sozinha, antes do retorno</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -22278,8 +22278,93 @@ function rmLoteItens(r){
 function rmLoteMostraLinha(r, i){
   if(rmAindaFora(r,i) > 0) return true;
   if(rmACobrar(r,i) > 0) return true;
+  if(rmPrecisaAcerto(i)) return true;   // v4.233 — cobrado a mais: o envio está por acertar
   // linha criada só para cobrar (veio no lote e não saiu nesta remessa)
   return rmNum(i.qtd_enviada)===0 && rmNum(i.qtd_faturada)===0 && rmEmLote(i.id)===0;
+}
+// v4.233 — a nota cobrou mais peças do que o livro diz que saíram
+function rmPrecisaAcerto(i){ return rmNum(i.qtd_faturada) > rmNum(i.qtd_enviada); }
+
+// ═══ v4.233 — O ERRO É NOSSO: O ENVIO SE ACERTA SOZINHO ═══════════════════
+// Ela, 10/12: "estamos com uma equipe muito imatura, então vamos considerar
+// sempre que o erro é nosso" + "está difícil organizar o fluxo porque não tenho
+// uma pessoa com competência administrativa no CC".
+//
+// Então a tela PARA DE PERGUNTAR. Quando o lote cobra mais peças do que o livro
+// diz que saíram, a conta certa não é discutir com o fornecedor: é que a gente
+// contou errado no envio. O sistema corrige a SAÍDA — antes de dar entrada no
+// retorno, que é a ordem que ela pediu — e mostra o que fez. Ninguém precisa
+// decidir nada nem escrever justificativa.
+//
+// ONDE ESTAVAM AS PEÇAS QUE NINGUÉM CONTOU? Duas histórias possíveis, e o
+// próprio livro diz qual vale:
+//   • havia peça SUJA registrada (sujo >= diferença) → elas estavam na fila e
+//     foram junto: sujo −d, e entram em casa (ou ficam fora, se ainda não voltaram).
+//   • não havia (sujo 0 ou negativo) → o USO também não foi lançado. A peça saiu
+//     de casa, foi e voltou: termina onde começou. O livro NÃO é empurrado para
+//     baixo — fica só a linha com a história escrita, como as de CUSTO_SERVICO.
+// Empurrar sujo para baixo quando ele já está negativo só aumenta um buraco que
+// já existe (a ponteira I/A está em −72) e faz o livro mentir mais.
+async function rmAcertarEnvio(remessaId, itemId, nova, calado){
+  const r = rmHistAcha(remessaId); if(!r) return false;
+  const item = (r.remessa_itens||[]).find(x=>x.id===itemId); if(!item) return false;
+  const antes = rmNum(item.qtd_enviada);
+  const dif = rmNum(nova) - antes;
+  if(dif <= 0) return false;
+  const dev = rmNum(item.qtd_devolvida);
+  const tudoVoltou = rmAindaFora(r, item) === 0;   // a remessa já voltou inteira
+  const saldo = (rmSaldo||[]).find(s=>Number(s.bem_id)===Number(item.bem_id)) || {};
+  const tinhaSujo = rmNum(saldo.sujo) >= dif;
+  const nome = rmBem(item.bem_id);
+  if(!calado){
+    if(!confirm('Acertar o envio de "'+nome+'" na remessa '+(r.numero_bloco||('#'+r.id))+'?\n\n'
+      + 'O livro diz que saíram '+antes+' e a nota cobrou '+rmNum(nova)+'.\n'
+      + 'Pela regra da casa, quem contou errado fomos nós: a saída passa a ser '+rmNum(nova)+'.\n\n'
+      + (tudoVoltou ? '• as '+dif+' peça(s) a mais entram como tendo ido e voltado;\n' : '• as '+dif+' peça(s) a mais passam a constar FORA, e voltam na baixa;\n')
+      + (tinhaSujo
+          ? '• elas saem da fila de sujos ('+dif+' peça(s)).\n'
+          : (tudoVoltou
+              ? '• o livro não tem sujo registrado para elas, então o uso também não foi lançado: a peça volta para onde estava e nenhum saldo é empurrado para baixo.\n'
+              : '• o livro não tem sujo registrado para elas, então o uso também não foi lançado: elas saem de "em casa" para "fora".\n'))
+      + '\nFica registrado no livro com o motivo e o seu nome.')) return false;
+  }
+  const hoje = new Date().toISOString().slice(0,10);
+  const motivo = 'Acerto do envio na remessa '+(r.numero_bloco||('#'+remessaId))+': '+antes+' → '+rmNum(nova)
+    + ' — a nota cobrou '+rmNum(nova)+' e o livro tinha '+antes+'; contagem do envio corrigida'
+    + (tinhaSujo
+        ? ' (as '+dif+' saíram da fila de sujos)'
+        : (tudoVoltou
+            ? ' (sem sujo registrado: o uso também não foi lançado — a peça foi e voltou, nenhum saldo movido)'
+            : ' (sem sujo registrado: o uso também não foi lançado — as '+dif+' saíram de "em casa" para "fora")'));
+  try{
+    const patch = { qtd_enviada: rmNum(nova) };
+    if(tudoVoltou) patch.qtd_devolvida = rmNum(nova);
+    const fat = rmNum(item.qtd_faturada);
+    if(item.qtd_faturada!=null) patch.situacao = (fat > rmNum(nova)) ? 'COBRADO_A_MAIS' : 'OK';
+    await sbFetch('remessa_itens?id=eq.'+itemId,'PATCH', patch);
+    const mov = { bem_id:item.bem_id, tipo:'AJUSTE', remessa_id:remessaId, data:hoje,
+      registrado_por:rmQuem(), observacao:motivo, d_casa:0, d_sujo:0, d_fora:0 };
+    if(tudoVoltou){
+      // a peça foi e voltou: termina onde começou. Só tira da fila de sujos se a
+      // fila existia — senão o uso também não foi lançado e nada se move.
+      if(tinhaSujo){ mov.d_sujo = -dif; mov.d_casa = dif; }
+    }else{
+      // ⚠️ a peça AINDA ESTÁ LÁ: o "fora" TEM de crescer, senão o retorno que vem
+      // logo depois tira de um saldo que não existe e joga o fora para negativo.
+      mov.d_fora = dif;
+      if(tinhaSujo) mov.d_sujo = -dif;   // estava na fila de sujos e foi junto
+      else          mov.d_casa = -dif;   // o uso não foi lançado: saiu de casa
+    }
+    await sbFetch('remessa_mov','POST', mov);
+    // o item local acompanha, para o resto da gravação ver o número novo
+    item.qtd_enviada = rmNum(nova);
+    if(tudoVoltou) item.qtd_devolvida = rmNum(nova);
+    if(!calado){ toast('Envio acertado: '+nome+' de '+antes+' para '+rmNum(nova)+' ✓','sucesso'); rmCarregar(); }
+    return true;
+  }catch(e){
+    toast('Não consegui acertar o envio de "'+nome+'": '+(e.message||e),'erro');
+    return false;
+  }
 }
 
 // ── PASSO 1 · O CC DÁ BAIXA NO LOTE ───────────────────────────────────────
@@ -22302,6 +22387,26 @@ function rmRenderBaixaLote(){
     const linhas = rmLoteItens(r).filter(({i,r:ro})=>rmLoteMostraLinha(ro,i)).map(({i,r:ro})=>{
       const fora = rmAindaFora(ro,i), aCob = rmACobrar(ro,i);
       const sug  = fora>0 ? fora : aCob;
+      // v4.233 — a nota já cobrou mais do que o livro diz que saiu: não há o que
+      // marcar, só o acerto da saída, num clique. A linha fica vermelha até ser
+      // acertada, para não passar despercebida.
+      if(rmPrecisaAcerto(i) && fora===0 && aCob===0){
+        const fat = rmNum(i.qtd_faturada);
+        return `<tr style="background:#FDEDEC">
+          <td style="text-align:center">⚠️</td>
+          <td>${rmEsc(rmBem(i.bem_id))}
+            <span class="rm-tag falta">a nota cobrou ${fat}, o livro diz que saíram ${rmNum(i.qtd_enviada)}</span>
+            <div style="font-size:11px;color:var(--cinza-4);margin-top:3px">Pela regra da casa o erro é nosso: a contagem do envio é que está por acertar.</div></td>
+          <td style="text-align:center">${rmNum(i.qtd_enviada)}</td>
+          <td style="text-align:center">—</td>
+          <td style="text-align:center;font-weight:800;color:var(--vermelho)">${fat}</td>
+          <td style="text-align:center">${rmMoney(i.valor_unitario)}</td>
+          <td style="text-align:center">—</td><td></td>
+          <td style="text-align:right;white-space:nowrap">
+            <button class="rm-b verde" style="padding:4px 9px;font-size:11px" title="corrige a SAÍDA desta remessa para o que a nota cobrou e registra o acerto no livro, com o motivo" onclick="rmAcertarEnvio(${ro.id},${i.id},${fat})">✔ Acertar o envio para ${fat}</button>
+            <button class="rm-b claro" style="padding:4px 9px;font-size:11px" title="era outro item" onclick="rmCorrItem(${ro.id},${i.id})">✏️ item</button>
+          </td></tr>`;
+      }
       const ali  = rmAliasDe(i.bem_id, r.fornecedor_id);
       const ult  = rmUltCusto[i.bem_id];
       const deOutra = Number(ro.id)!==Number(r.id);
@@ -22324,7 +22429,7 @@ function rmRenderBaixaLote(){
           oninput="rmLoteTotal(${r.id})" placeholder="R$/un" title="${ult===undefined?'este fornecedor ainda não cobrou esta peça':'último valor cobrado por esta peça — confira no papel'}"></td>
         <td style="text-align:center"><input class="rm-n" type="number" step="any" min="0" id="rm-lt-rep-${i.id}" value="0"
           title="Voltou, mas o fornecedor reprovou (RNC): não entra em casa — sai do livro com o motivo"></td>
-        <td><input type="text" id="rm-lt-obs-${i.id}" placeholder="ex.: 2 vieram de remessa anterior" style="width:100%;min-width:150px;border:1.5px solid var(--cinza-2);border-radius:6px;padding:5px 7px;font-size:12px;font-family:var(--fonte)"></td>
+        <td><input type="text" id="rm-lt-obs-${i.id}" placeholder="opcional — nº do RNC, recado da equipe…" title="só é obrigatória quando há peça reprovada: aí vai o motivo ou o nº do RNC" style="width:100%;min-width:150px;border:1.5px solid var(--cinza-2);border-radius:6px;padding:5px 7px;font-size:12px;font-family:var(--fonte)"></td>
         <td style="text-align:right;white-space:nowrap">
           <button class="rm-b claro" style="padding:3px 8px;font-size:11px" title="era outro item" onclick="rmCorrItem(${ro.id},${i.id})">✏️ item</button>
           <button class="rm-b claro" style="padding:3px 8px;font-size:11px" title="foi outra quantidade — corrige o enviado e acerta o livro" onclick="rmCorrQtd(${ro.id},${i.id})">✏️ qtd</button>
@@ -22425,7 +22530,11 @@ async function rmLoteAddItem(rid){
     rmLoteExtra[r.id] = (rmLoteExtra[r.id]||[]).concat([achou.i.id]);
     rmRenderizar(); return;
   }
-  if(!confirm('"'+bem.nome+'" não está fora em nenhuma remessa aberta.\n\nEntra nesta remessa como linha SÓ PARA COBRAR: nada sai nem entra no livro, só o valor que ele cobrou.\n\nConfirmar?')) return;
+  // v4.233 — pela regra dela o erro é nosso: se o fornecedor cobrou, a peça foi
+  // junto nesta entrega e o envio é que não foi registrado. A linha nasce zerada
+  // e o acerto do lote põe a quantidade certa na saída.
+  if(!confirm('"'+bem.nome+'" não está fora em nenhuma remessa aberta.\n\n'
+    + 'Entra nesta remessa como peça que FOI e nós não registramos: ao enviar o lote, a saída é acertada sozinha para a quantidade que ele cobrou.\n\nConfirmar?')) return;
   try{
     await sbFetch('remessa_itens','POST',{ remessa_id:r.id, bem_id:bem.id, qtd_enviada:0, qtd_devolvida:0,
       observacao:'Entrou só para cobrar — veio no lote e não saiu nesta remessa ('+rmQuem()+', '+rmData(new Date().toISOString().slice(0,10))+')' });
@@ -22454,16 +22563,18 @@ async function rmLoteEnviar(rid){
     const ali = rmVal('rm-lt-ali-'+i.id);
     const nome = rmBem(i.bem_id);
     if(!(q>0)){ toast('"'+nome+'": escreva quantas peças este lote cobra, ou desmarque a linha.','erro'); return; }
-    const fora = rmAindaFora(ro,i);
-    const fisica = Math.min(q, fora);
+    const fora = rmAindaFora(ro,i), aCob = rmACobrar(ro,i);
+    // v4.233 — regra dela: o erro é NOSSO. Cobrar mais do que o livro diz que saiu
+    // não é discussão com o fornecedor, é contagem errada no envio — e o acerto
+    // acontece ANTES do retorno, que é a ordem que ela pediu. Nada a perguntar.
+    const esperado = fora + aCob;
+    const acerto = Math.max(0, q - esperado);
+    const tudoVoltou = fora === 0;
+    const fisica = tudoVoltou ? 0 : Math.min(q, fora + acerto);
     if(rep>fisica){ toast('"'+nome+'": reprovada ('+rep+') passa do que voltou nesta entrega ('+fisica+'). Confira.','erro'); return; }
     if(rep>0 && !obs){ toast('"'+nome+'": peça reprovada precisa do motivo na observação — o código ou o nº do RNC.','erro'); return; }
-    // o esperado é o que está fora; se a peça já voltou numa baixa anterior, é o
-    // que ainda falta cobrar. Cobrar MAIS que isso é o caso da ponteira (63 × 61)
-    // e precisa de explicação escrita — senão ninguém entende em três semanas.
-    const esperado = fora>0 ? fora : rmACobrar(ro,i);
-    if(q>esperado && !obs){ toast('"'+nome+'": o lote cobra '+q+' e o esperado era '+esperado+'. Escreva na observação de onde vieram as outras.','erro'); return; }
-    linhas.push({ item:i, rem:ro, q, v, rep, obs, ali, fisica });
+    linhas.push({ item:i, rem:ro, q, v, rep, obs, ali, fisica, acerto,
+                  envioAntes: rmNum(i.qtd_enviada), envioNovo: rmNum(i.qtd_enviada)+acerto });
   }
   if(!linhas.length){ toast('Marque o que veio neste lote.','erro'); return; }
   // ─ confirmação didática: a tela diz exatamente o que vai acontecer ─
@@ -22473,7 +22584,8 @@ async function rmLoteEnviar(rid){
   linhas.forEach(l=>{
     pecas+=l.q; valor+=Math.round(l.q*l.v*100)/100;   // centavo arredondado linha a linha, como na nota
     const casa = l.fisica - l.rep;
-    corpo+='<tr>'+td(rmEsc(rmBem(l.item.bem_id)))
+    corpo+='<tr>'+td(rmEsc(rmBem(l.item.bem_id))
+      + (l.acerto>0 ? '<div style="font-size:11px;color:#B9770E;margin-top:2px">✏️ a saída desta remessa vai de <b>'+l.envioAntes+'</b> para <b>'+l.envioNovo+'</b> — a gente contou '+l.acerto+' a menos no envio</div>' : ''))
       +td(l.q,'text-align:center;font-weight:700')
       +td(l.v?rmMoney(l.v):'<span style="color:var(--vermelho)">sem valor</span>','text-align:center')
       +td(casa>0?('+'+casa):'—','text-align:center;'+(casa>0?'color:var(--verde);font-weight:700':'color:var(--cinza-3)'))
@@ -22498,6 +22610,9 @@ async function rmLoteEnviar(rid){
     +'<td style="padding:8px 10px;font-weight:800;background:var(--cinza-1);border-top:2px solid var(--cinza-3);text-align:center;color:var(--verde)">'+pecas+'</td>'
     +'<td colspan="4" style="padding:8px 10px;font-weight:800;background:var(--cinza-1);border-top:2px solid var(--cinza-3)">'+rmMoney(valor)+'</td></tr></tfoot></table></div>'
     +'<div style="margin-top:12px;font-size:12.5px;line-height:1.7;color:var(--cinza-5)">'
+    +(linhas.some(l=>l.acerto>0)
+      ? '<div style="color:#B9770E">✏️ <b>A saída se acerta antes do retorno.</b> '+linhas.filter(l=>l.acerto>0).length+' item(ns) saíram em quantidade maior do que foi contada no envio — pela regra da casa o erro é nosso, então o sistema corrige a saída desta remessa e registra o acerto no livro. Você não precisa fazer nada.</div>'
+      : '')
     +'<div>✅ O que voltou <b>entra em EM CASA agora</b> — a peça está fisicamente aqui.</div>'
     +'<div>📋 O lote vai para a <b>sua aprovação</b>, na mesma fila dos pedidos de compra (aba 🔏 Aprovar Pedido).</div>'
     +'<div>🧾 A <b>nota entra depois</b> da aprovação, e pode cobrir mais de um lote.</div>'
@@ -22540,6 +22655,9 @@ async function rmLoteExecutar(){
     const casa = l.fisica - l.rep;
     const sufixo = (l.obs?' — '+l.obs:'') + ' — lote '+pv.lote;
     try{
+      // v4.233 — a SAÍDA se acerta primeiro: ela pediu "ajustar a saída do
+      // material corretamente ANTES de dar entrada no retorno"
+      if(l.acerto > 0) await rmAcertarEnvio(l.rem.id, l.item.id, l.envioNovo, true);
       if(l.fisica>0)
         await sbFetch('remessa_itens?id=eq.'+l.item.id,'PATCH',{ qtd_devolvida: rmNum(l.item.qtd_devolvida) + l.fisica });
       if(casa>0)
