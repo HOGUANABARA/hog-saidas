@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.235 · a contagem do livro passou a contar as sujas também — é ela que acerta o buraco</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.238 · saída que deixa o estoque negativo só passa com liberação da Evelise ou do Lucas</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -3638,9 +3638,28 @@ function fecharRevisao() {
   document.getElementById('modal-revisao').classList.remove('visivel');
 }
 
+// ═══ v4.237 — A FICHA NÃO PODE SER GRAVADA DUAS VEZES ════════════════════
+// Caso real: período 224 (vitrectomia 10/12, Dr Nilson), lançado pela Talita em
+// 11/12 15:52 — as 42 linhas entraram (ids 9931–9972, 15:52:40 a :43) e entraram
+// DE NOVO 1 s depois (9973–10014, 15:52:44 a :47), reprocessados inclusive
+// (remessa_sujos 153/154 e 155/156). As 84 foram aprovadas e o estoque baixou
+// em dobro. O segundo envio começou DEPOIS que o primeiro terminou, então a
+// trava do botão sozinha não bastaria: ver também aprJaGravado(), que recusa
+// escrever no período um item que já está lá com a mesma quantidade.
+let lancEnviando = false;
 async function confirmarEnvio() {
-  fecharRevisao();
-  await enviarAprovacao();
+  if (lancEnviando) { toast('Já estou gravando esta ficha — aguarde.', ''); return; }
+  lancEnviando = true;
+  const bt = document.getElementById('btn-confirmar-envio');
+  const rot = bt ? bt.textContent : '';
+  if (bt) { bt.disabled = true; bt.textContent = '⏳ Gravando…'; }
+  try {
+    fecharRevisao();
+    await enviarAprovacao();
+  } finally {
+    lancEnviando = false;
+    if (bt) { bt.disabled = false; bt.textContent = rot || '✓ Confirmar e Enviar'; }
+  }
 }
 
 // ═══ v4.58 — GATILHOS DE ATENÇÃO: combinação fora do padrão da casa ══════
@@ -3825,6 +3844,21 @@ async function enviarAprovacao() {
   limparForm();
 }
 
+// v4.237 — o que JÁ está gravado neste período, para não gravar outra vez.
+// Chave: material (ou bem do livro) + quantidade. Se não conseguir ler, devolve
+// vazio — ler o banco nunca pode impedir um lançamento legítimo.
+async function aprJaGravado(periodoId){
+  const ja = new Set();
+  if(!periodoId) return ja;
+  try{
+    const ms = await sbFetch(`movimentacoes?select=material_id,qtd&periodo_cirurgico_id=eq.${periodoId}&limit=500`) || [];
+    for(const m of ms) ja.add('M'+m.material_id+'|'+Math.abs(Number(m.qtd)||0));
+    const sj = await sbFetch(`remessa_sujos?select=bem_id,qtd&periodo_cirurgico_id=eq.${periodoId}&limit=500`) || [];
+    for(const s of sj) ja.add('B'+s.bem_id+'|'+Math.abs(Number(s.qtd)||0));
+  }catch(e){ return new Set(); }
+  return ja;
+}
+
 async function enviarSupabase(reg) {
   const medicoRows = await sbFetch(`medicos?select=id&nome=eq.${encodeURIComponent(reg.medico)}&limit=1`);
   if (!medicoRows?.length) throw new Error('Médico não encontrado');
@@ -3855,6 +3889,30 @@ async function enviarSupabase(reg) {
           ? ('Médico externo: '+medicoExternoNome) : null,
       });
       periodoId = Array.isArray(periodoArr) ? periodoArr[0].id : periodoArr.id;
+    }
+
+    // v4.237 — período reaproveitado: se TUDO o que esta ficha traz já está
+    // gravado lá com a mesma quantidade, é o mesmo envio chegando de novo.
+    // Não grava. (Complemento — item novo ou quantidade diferente — passa
+    // inteiro, como sempre: aqui é tudo ou nada, para não perder lançamento.)
+    if (existentes && existentes.length) {
+      const jaLa = await aprJaGravado(periodoId);
+      if (jaLa.size) {
+        let total = 0, repetidos = 0;
+        for (const item of reg.itens) {
+          const q = parseFloat(item.qtds[j]);
+          if (!q || q <= 0) continue;
+          const mt = resolverMaterial(item.nome);
+          if (!mt) continue;
+          total++;
+          const bm = matRemessa[mt.id];
+          if (jaLa.has(bm ? ('B'+bm+'|'+q) : ('M'+mt.id+'|'+q))) repetidos++;
+        }
+        if (total && repetidos === total) {
+          reg.jaEstava = (reg.jaEstava || 0) + total;
+          continue;
+        }
+      }
     }
 
     for (const item of reg.itens) {
@@ -3945,6 +4003,9 @@ async function enviarSupabase(reg) {
       }
     }
   }
+  if (reg.jaEstava) {
+    alert('⚠️ ESTA FICHA JÁ ESTAVA GRAVADA\n\n' + reg.jaEstava + ' item(ns) já estavam no período, com as mesmas quantidades — nada foi gravado de novo.\n\nSe faltou alguma coisa, inclua só o que falta e envie de novo.');
+  }
   if (reg.naoEncontrados && reg.naoEncontrados.length) {
     alert('⚠️ ATENÇÃO — ' + reg.naoEncontrados.length + ' item(ns) não existem no cadastro e a baixa NÃO foi gravada:\n\n' +
       reg.naoEncontrados.join('\n') +
@@ -3977,7 +4038,7 @@ async function carregarPendentes() {
   if (!sbUrl || !sbKey) return;
   await hogGarantirParceiros();   // v4.48 — a classificação de parceiro precisa estar carregada antes de montar a tela
   try {
-    const movs = await sbFetch('movimentacoes?select=id,qtd,tipo,material_id,local_id,destino_saida_geral,observacao,materiais(nome),periodos_cirurgicos(id,data,qtd_pacientes,fellow,modalidade,protocolo,observacao,paciente_de,reembolso_por_paciente,medico_trouxe_bisturi,medicos(nome),tipos_cirurgia(nome)),registrado_por&aprovado=eq.false&tipo=in.(SAIDA_CIRURGIA,SAIDA_EXTRA,SAIDA_GERAL)&order=created_at.desc');
+    const movs = await sbFetch('movimentacoes?select=id,qtd,tipo,material_id,local_id,destino_saida_geral,observacao,created_at,materiais(nome),periodos_cirurgicos(id,data,qtd_pacientes,fellow,modalidade,protocolo,observacao,paciente_de,reembolso_por_paciente,medico_trouxe_bisturi,medicos(nome),tipos_cirurgia(nome)),registrado_por&aprovado=eq.false&tipo=in.(SAIDA_CIRURGIA,SAIDA_EXTRA,SAIDA_GERAL)&order=created_at.desc');
     await carregarSaldos();
     const grupos = {};
     for (const m of movs || []) {
@@ -3993,6 +4054,11 @@ async function carregarPendentes() {
       } else { continue; }
       grupos[key].itens.push({ id: m.id, nome: m.materiais?.nome, qtd: Math.abs(m.qtd), observacao: m.observacao, material_id: m.material_id, local_id: m.local_id, editado: false });
       if (m.registrado_por) grupos[key].registrado_por = m.registrado_por;
+      // v4.237 — ela, 17/12: "na saída gostaria de ver a data que a pessoa lançou,
+      // estão dando saída de forma não cronológica, hoje apareceram saídas do dia 4".
+      // Guarda o PRIMEIRO carimbo do grupo: é a hora em que a ficha foi lançada.
+      if (m.created_at && (!grupos[key].lancado_em || m.created_at < grupos[key].lancado_em))
+        grupos[key].lancado_em = m.created_at;
       grupos[key].ids.push(m.id);
     }
     // Ordenar itens de cada grupo pela ordem do formulário (categorias)
@@ -4145,11 +4211,53 @@ function apdChip(fl){
     + 'font-size:10.5px;font-weight:800;white-space:nowrap;cursor:help">🚩 '+fl.txt+'</span>';
 }
 
+// ═══ v4.237 — QUANDO A FICHA FOI LANÇADA ═════════════════════════════════
+// Ela, 17/12: "na saída gostaria de ver a data que a pessoa lançou, estão dando
+// saída de forma não cronológica, hoje apareceram saídas do dia 4". A data da
+// cirurgia já aparecia; o que faltava era a hora em que a técnica digitou —
+// e, quando o lançamento veio dias depois, dizer quantos dias.
+function apvLancado(p, dataCir){
+  if(!p || !p.lancado_em) return '';
+  const d = new Date(p.lancado_em);
+  if(isNaN(d.getTime())) return '';
+  const quando = d.toLocaleString('pt-BR', { timeZone:'America/Sao_Paulo', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+  const diaLanc = new Intl.DateTimeFormat('en-CA', { timeZone:'America/Sao_Paulo' }).format(d);   // YYYY-MM-DD em Campinas
+  const diaCir  = String(dataCir||'').slice(0,10);
+  let atraso = null;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(diaCir) && /^\d{4}-\d{2}-\d{2}$/.test(diaLanc))
+    atraso = Math.round((Date.parse(diaLanc+'T00:00:00Z') - Date.parse(diaCir+'T00:00:00Z'))/86400000);
+  if(atraso !== null && atraso >= 2)
+    return `<b style="color:#B9770E" title="a cirurgia foi em ${diaCir.split('-').reverse().join('/')} e a saída só foi lançada ${atraso} dias depois">🕑 lançado em ${quando} · ${atraso} dias depois</b>`;
+  return `<span style="color:var(--cinza-4)">🕑 lançado em ${quando}</span>`;
+}
+
+// v4.237 — o mesmo material duas vezes com a MESMA quantidade no mesmo período
+// é a cara do envio em dobro (o caso do período 224). Aqui só avisa: pode ser
+// complemento legítimo, quem decide é quem aprova.
+function apdRepetidos(p){
+  const c = {};
+  for (const it of (p.itens||[])) { const k = it.material_id+'|'+it.qtd; c[k] = (c[k]||0)+1; }
+  const nomes = [];
+  for (const it of (p.itens||[])) {
+    const k = it.material_id+'|'+it.qtd;
+    if (c[k] > 1 && !nomes.includes(it.nome)) nomes.push(it.nome);
+  }
+  return nomes;
+}
+
 function apdMeta(p, ehDiversa, tipos, data){
   const sep = ' &nbsp;·&nbsp; ';
+  // a data de referência é a da cirurgia; na saída diversa ela está no fim da
+  // observação ("Saída diversa — USO CC — 2026-12-01")
+  const dataRef = (p.periodo||{}).data || (String(p.obs||'').match(/(\d{4}-\d{2}-\d{2})\s*$/)||[])[1] || '';
+  const lanc = apvLancado(p, dataRef);
+  const rep  = apdRepetidos(p);
+  const chipRep = rep.length
+    ? `<b style="color:var(--vermelho)" title="o mesmo material aparece em duas linhas com a mesma quantidade: ${rep.join(' · ').replace(/"/g,'&quot;')} — confira se a ficha não foi enviada duas vezes">⚠ ${rep.length} item(ns) repetidos</b>`
+    : '';
   if (ehDiversa) {
     return `<div class="info-meta">${tipos || ''}${tipos?sep:''}${p.itens.length} itens${sep}` +
-           `👤 ${p.registrado_por || 'Equipe CC'}${sep}` +
+           `👤 ${p.registrado_por || 'Equipe CC'}${lanc?sep+lanc:''}${chipRep?sep+chipRep:''}${sep}` +
            `<span style="color:var(--azul)">✏️ quantidades editáveis</span></div>`;
   }
   const per = p.periodo || {};
@@ -4194,7 +4302,7 @@ function apdMeta(p, ehDiversa, tipos, data){
   return `<div class="info-meta">${contexto}</div>` +
          `<div class="info-meta">${comparacao}</div>` +
          `<div class="info-meta">📦 ${p.itens.length} itens${sep}${totalItens.toLocaleString('pt-BR')} unidades${sep}${porPac}${sep}` +
-         `👤 ${p.registrado_por || 'Equipe CC'}${sep}` +
+         `👤 ${p.registrado_por || 'Equipe CC'}${lanc?sep+lanc:''}${chipRep?sep+chipRep:''}${sep}` +
          `<span style="color:var(--azul)">✏️ quantidades editáveis</span></div>`;
 }
 
@@ -4491,9 +4599,121 @@ async function aprAjusteResolvido(i){
   toast('Marca de ajuste retirada ✓','sucesso');
 }
 
+/* ═══ v4.238 — TRAVA DE SALDO NEGATIVO ═══════════════════════════════════
+   Ela, 17/12: "não liberar para saída se tiver negativo". E em 18/12:
+   "para liberar precisa falar com Lucas ou Evelise, como podemos criar uma
+   senha de liberação?".
+
+   NÃO nasceu senha nova. Desde a v4.10 cada pessoa entra com login e senha
+   próprios, guardados com hash em `usuarios` e conferidos pela `fn_login`
+   (SECURITY DEFINER: devolve a pessoa só quando a senha bate, e só se estiver
+   ativa). A liberação usa ESSA senha — quem libera digita a dele. Senha nova
+   seria mais uma para esquecer e acabaria colada no monitor; senha escrita no
+   código foi justamente o que saiu do sistema na v4.10.
+
+   ONDE A TRAVA MORA — e por que só aqui: a ficha da equipe grava
+   `aprovado=false` e não encosta no estoque. Quem move o saldo é o gatilho
+   `fn_atualiza_saldo`, que só age quando `aprovado` VIRA true. Então é na
+   aprovação, e só nela, que o saldo fica negativo. A saída de copa/limpeza já
+   barra na própria tela (v4.142) e também passa por aqui.
+
+   O corte é `estoque.saldo` no ESTOQUE GERAL, lido na hora pelo material_id —
+   nunca a soma dos locais (isso conta a mesma peça duas vezes) e nunca pelo
+   nome (nome é chave de casamento, não de saldo).                           */
+const NEG_LIBERA = [            // quem libera — LOGIN do cadastro de usuários
+  { login:'evelise', rot:'Evelise' },
+  { login:'lucas',   rot:'Lucas'   }
+];
+function negN(v){ const n = Number(v)||0; return (Math.round(n*100)/100).toString().replace('.',','); }
+
+/* Devolve [{material_id, nome, qtd, saldo, fica}] do que ficaria negativo.
+   Falha de leitura NÃO barra a aprovação: avisa no console e deixa passar —
+   trava que some é menos ruim que tela que não aprova. */
+async function negConferir(itens){
+  const soma = {};
+  for (const it of itens||[]){
+    if (!it || it.reproc || !it.material_id) continue;   // reprocessado não baixa estoque (v4.146)
+    const q = Math.abs(Number(it.qtd)||0);
+    if (!(q>0)) continue;
+    const a = soma[it.material_id] ||
+              (soma[it.material_id] = { qtd:0, nome: it.nome || ('material '+it.material_id) });
+    a.qtd += q;                                          // o mesmo item em duas linhas soma
+  }
+  const ids = Object.keys(soma);
+  if (!ids.length) return [];
+  try{
+    const geral = await getEstoqueGeralId();
+    const rows = (await sbFetch('estoque?select=material_id,saldo&local_id=eq.' + geral
+                  + '&material_id=in.(' + ids.join(',') + ')&limit=600')) || [];
+    const saldo = {};
+    for (const r of rows) saldo[r.material_id] = Number(r.saldo)||0;
+    const fora = [];
+    for (const id of ids){
+      const s = (saldo[id] == null) ? 0 : saldo[id];      // sem linha no Estoque Geral = zero
+      const fica = s - soma[id].qtd;
+      if (fica < 0) fora.push({ material_id:Number(id), nome:soma[id].nome,
+                                qtd:soma[id].qtd, saldo:s, fica:fica });
+    }
+    fora.sort((a,b)=> a.fica - b.fica);
+    return fora;
+  }catch(e){ console.warn('trava de negativo (saldo não conferido):', e.message||e); return []; }
+}
+
+/* Pede a liberação. Devolve {login, rot, nome, motivo} ou null.
+   Três tentativas: senha errada reabre a caixa com o motivo que já foi escrito. */
+async function negLiberar(fora){
+  const lista = fora.map(f => '• ' + f.nome + ' — saldo ' + negN(f.saldo)
+                 + ', saída ' + negN(f.qtd) + ' → fica ' + negN(f.fica)).join('\n');
+  let quem = NEG_LIBERA[0].login, motivo = '';
+  for (let tentativa = 1; tentativa <= 3; tentativa++){
+    const r = await hogPergunta({
+      titulo: '⛔ O estoque ficaria negativo',
+      texto: 'Aprovar assim deixa o saldo abaixo de zero:\n\n' + lista
+           + '\n\nSe o saldo é que está atrasado (nota não lançada, contagem antiga), o certo é'
+           + ' acertar o estoque antes. Só a Evelise ou o Lucas liberam — com a senha deles.',
+      ok: 'Liberar e aprovar',
+      campos: [
+        { id:'quem', rot:'Quem está liberando', tipo:'lista', valor:quem,
+          opcoes: NEG_LIBERA.map(x=>({ v:x.login, r:x.rot })) },
+        { id:'senha', rot:'Senha de quem libera', tipo:'senha', obrigatorio:true },
+        { id:'motivo', rot:'Por que está liberando', tipo:'texto-longo', obrigatorio:true,
+          valor: motivo, placeholder:'ex.: material já usado, a nota de compra ainda não foi lançada' }
+      ]
+    });
+    if (!r) return null;
+    quem = String(r.quem||'').trim().toLowerCase();
+    motivo = String(r.motivo||'').trim();
+    const dono = NEG_LIBERA.find(x => x.login === quem);
+    if (!dono){ toast('Quem libera tem de ser a Evelise ou o Lucas.','erro'); continue; }
+    let u = null;
+    try{
+      const res = await sbFetch('rpc/fn_login','POST',{ p_login: quem, p_senha: r.senha });
+      u = Array.isArray(res) ? res[0] : res;
+    }catch(e){ toast('Não consegui conferir a senha agora: ' + (e.message||e),'erro'); return null; }
+    if (u && u.id) return { login:quem, rot:dono.rot, nome:u.nome || dono.rot, motivo:motivo };
+    toast('Senha incorreta' + (tentativa < 3 ? ' — tente de novo.' : '. Aprovação cancelada.'), 'erro');
+  }
+  return null;
+}
+function negCarimbo(lib){
+  return 'Saldo negativo liberado por ' + lib.rot + ' (' + lib.login + ') em '
+       + new Date().toLocaleString('pt-BR') + ' — ' + lib.motivo;
+}
+
 async function aprovar(i) {
   const p = pendentes[i];
   if (!exigirAssinatura('Aprovar saída de material')) return;
+  // v4.238 — a trava do negativo vem ANTES de qualquer gravação: nada é
+  // aprovado pela metade enquanto a liberação não acontece.
+  let negLib = null, negIds = new Set();
+  if (sbUrl && sbKey && p.itens?.length) {
+    const fora = await negConferir(p.itens);
+    if (fora.length) {
+      negLib = await negLiberar(fora);
+      if (!negLib) { toast('Aprovação cancelada — nada foi gravado.',''); return; }
+      negIds = new Set(fora.map(f => f.material_id));
+    }
+  }
   // v4.166 (auditoria 17/10, E6) — confere quantas linhas o banco mudou de fato, como o
   // rejeitar() faz: um PATCH que casa 0 linhas (permissão, item já mexido) volta 200 com [].
   let nMov = 0, nOk = 0;
@@ -4511,6 +4731,14 @@ async function aprovar(i) {
         if (it.editado) {
           patch.qtd = -Math.abs(it.qtd);
           patch.observacao = 'Qtd ajustada na aprovação';
+        }
+        // v4.238 — a liberação do negativo fica gravada no próprio movimento:
+        // quem liberou, quando e por quê, sem apagar o que já estava escrito
+        // (na cirurgia externa a observação é o único lugar onde médico,
+        // hospital e data existem — v4.188).
+        if (negLib && negIds.has(Number(it.material_id))) {
+          patch.observacao = (await aprObsPreservar(it)) + negCarimbo(negLib)
+                           + (it.editado ? ' | Qtd ajustada na aprovação' : '');
         }
         const r = await sbFetch(`movimentacoes?id=eq.${it.id}`, 'PATCH', patch);
         if (Array.isArray(r) && r.length) nOk++;
@@ -4579,7 +4807,7 @@ async function carregarAprovadas(reiniciar){
   try {
     const campos = 'id,qtd,tipo,material_id,local_id,destino_saida_geral,observacao,materiais(nome),'
       + 'periodos_cirurgicos(id,data,qtd_pacientes,fellow,modalidade,protocolo,observacao,paciente_de,reembolso_por_paciente,medico_trouxe_bisturi,medicos(nome),tipos_cirurgia(nome)),'
-      + 'registrado_por,aprovado_em';
+      + 'registrado_por,aprovado_em,created_at';   // v4.237 — created_at = quando a ficha foi LANÇADA
     const novos = await sbFetch(`movimentacoes?select=${campos}&aprovado=eq.true`
       + `&tipo=in.(SAIDA_CIRURGIA,SAIDA_EXTRA,SAIDA_GERAL)`
       + `&order=aprovado_em.desc.nullslast&limit=${APV_PAGINA}&offset=${apvMovs.length}`) || [];
@@ -4619,6 +4847,9 @@ function apvAgrupar(){
     } else { continue; }
     grupos[key].itens.push({ id: m.id, nome: m.materiais?.nome, qtd: Math.abs(m.qtd), observacao: m.observacao,
       qtdOriginal: Math.abs(m.qtd), material_id: m.material_id, local_id: m.local_id, editado: false });
+    // v4.237 — o primeiro carimbo do grupo é a hora em que a ficha foi lançada
+    if (m.created_at && (!grupos[key].lancado_em || m.created_at < grupos[key].lancado_em))
+      grupos[key].lancado_em = m.created_at;
   }
   aprovadas = Object.values(grupos);
   for (const g of aprovadas) g.itens = ordenarMateriais(g.itens);
@@ -4800,7 +5031,7 @@ function renderizarAprovadas() {
     <div class="item-pendente" style="border-left:4px solid var(--verde)">
       <div>
         <div class="info-periodo" style="color:var(--verde)">✅ ${ehDiversa ? medico : medico + ' — ' + tipo}</div>
-        <div class="info-meta">${ehDiversa ? (tipo || '') : '📅 ' + apvData(data)} &nbsp;·&nbsp; ${p.itens.length} itens${pacDia!=null?` &nbsp;·&nbsp; <b style="color:var(--verde)">👥 ${pacDia} paciente${pacDia===1?'':'s'}</b>`:''} &nbsp;·&nbsp; 👤 ${p.registrado_por || '—'}</div>
+        <div class="info-meta">${ehDiversa ? (tipo || '') : '📅 ' + apvData(data)} &nbsp;·&nbsp; ${p.itens.length} itens${pacDia!=null?` &nbsp;·&nbsp; <b style="color:var(--verde)">👥 ${pacDia} paciente${pacDia===1?'':'s'}</b>`:''} &nbsp;·&nbsp; 👤 ${p.registrado_por || '—'}${(function(){const dr=(p.periodo||{}).data||(String(p.obs||'').match(/(\d{4}-\d{2}-\d{2})\s*$/)||[])[1]||'';const l=apvLancado(p,dr);return l?' &nbsp;·&nbsp; '+l:'';})()}</div>
         <details>
           <summary style="cursor:pointer;font-size:12px;font-weight:700;color:var(--verde);padding:4px 0">▶ Ver itens (${p.itens.length})${pacDia?` · ${pacDia} paciente${pacDia===1?'':'s'} no dia${pacDia>1?` · ${(p.itens.reduce((s,x)=>s+(Number(x.qtd)||0),0)/pacDia).toFixed(1)} un/paciente`:''}`:''}</summary>
           <table class="mini-tabela">${linhas}</table>
@@ -19474,6 +19705,7 @@ let relDados = [];   // [{id,nome,marca,descricao_nf,unidade,classe,controla_lot
 let relFiltrados = [];
 let relUltContagem = {};   // material_id -> {total, onde:[]} da última contagem fechada
 let relUltData = null;
+let relUltFech = null;     // v4.236 — quando a contagem foi FECHADA (é esse o corte real)
 let relMov = {};           // material_id -> {compra, consumo, outros} no mês
 let relMesIni = null;
 
@@ -19491,11 +19723,12 @@ async function relCarregar(){
       for(const l of lts){ (lotesMap[l.material_id]=lotesMap[l.material_id]||[]).push(l); }
     }catch(e){}
     // ponto de partida REAL: a última contagem fechada (não é cálculo)
-    relUltContagem={}; relUltData=null;
+    relUltContagem={}; relUltData=null; relUltFech=null;
     try{
-      const inv=(await sbFetch("inventarios?select=id,data_contagem,mes_referencia&status=eq.fechado&order=data_contagem.desc.nullslast&limit=1"))||[];
+      const inv=(await sbFetch("inventarios?select=id,data_contagem,mes_referencia,fechado_em&status=eq.fechado&order=data_contagem.desc.nullslast&limit=1"))||[];
       if(inv.length){
         relUltData=(inv[0].data_contagem||inv[0].mes_referencia||'').slice(0,10);
+        relUltFech=inv[0].fechado_em||null;
         if(!invLocais.length) invLocais=(await sbFetch('locais?select=id,nome,tipo&order=nome.asc'))||[];
         const its=(await sbFetch(`inventario_itens?select=material_id,local_id,qtd_contada&inventario_id=eq.${inv[0].id}&limit=5000`))||[];
         for(const it of its){
@@ -19511,8 +19744,23 @@ async function relCarregar(){
     try{
       const iniStr = relUltData || (function(){ const d=new Date(); d.setDate(1); return d.toISOString().slice(0,10); })();
       relMesIni=iniStr;
-      const movs=(await sbFetch(`movimentacoes?select=material_id,qtd,tipo&aprovado=eq.true&created_at=gte.${iniStr}&limit=8000`))||[];
+      // v4.236 — O CORTE É O FECHAMENTO DA CONTAGEM, NÃO A DATA DA CONTAGEM.
+      // Quem fecha o inventário grava o ajuste "contado X · sistema Y": depois dele
+      // o saldo É a contagem, já contando tudo o que entrou e saiu entre o dia da
+      // contagem e o dia do fechamento (o #13 contou 30/11 e fechou 02/12). Partindo
+      // da data_contagem, a mesma entrada/saída era contada DUAS vezes e o relatório
+      // acusava diferença em item certo: nos 283 itens do #13, 120 apareciam com
+      // diferença; com o corte no fechamento sobram 11 — essas, de verdade.
+      const corte = relUltFech ? ('gt.'+encodeURIComponent(relUltFech)) : ('gte.'+iniStr);
+      const movs=(await sbFetch(`movimentacoes?select=material_id,qtd,tipo,observacao&aprovado=eq.true&created_at=${corte}&limit=8000`))||[];
       for(const mv of movs){
+        // v4.236 — e o próprio fechamento fica DEPOIS do carimbo de fechado_em:
+        // os AJUSTE_INVENTARIO "contado X · sistema Y" e as saídas de rateio
+        // ("consumo não lançado") são gravados logo em seguida. Eles são o que
+        // levou o saldo ATÉ a contagem — contá-los como movimento depois dela é
+        // contar duas vezes. (FIO VICRYL 8-0 BI: contado 1, saldo 1, e a tela
+        // mostrava saídas −3, esperado −2 e diferença +3 sem haver erro nenhum.)
+        if(/^Inventário #\d+/.test(String(mv.observacao||'').trim())) continue;
         const m=relMov[mv.material_id]||(relMov[mv.material_id]={compra:0,consumo:0,outros:0,consumoPlan:0});
         const q=Number(mv.qtd)||0, t=(mv.tipo||'').toUpperCase();
         if(t.startsWith('ENTRADA') && q>0) m.compra+=q;
@@ -19577,7 +19825,7 @@ function relRender(){
   const naoConfere=relFiltrados.filter(m=>m.diferenca!==null && Math.abs(m.diferenca)>0.001).length;
   const semBase=relFiltrados.filter(m=>m.base===null).length;
   document.getElementById('rel-resumo').innerHTML=`<b>${relFiltrados.length}</b> item(ns) · <b>${Math.round(totalUn).toLocaleString('pt-BR')}</b> unidades no Estoque Geral · gerado em ${new Date().toLocaleString('pt-BR').slice(0,16)}
-    <br><span style="font-size:11px">Partindo do <b>valor contado</b>${relUltData?' em '+relData(relUltData):''}: <b>contagem + compras − saídas ± ajustes = esperado</b>. Saídas e compras somam as duas fontes (app e planilha).
+    <br><span style="font-size:11px">Partindo do <b>valor contado</b>${relUltData?' em '+relData(relUltData):''}: <b>contagem + compras − saídas ± ajustes = esperado</b>. Saídas e compras somam as duas fontes (app e planilha)${relUltFech?`, e contam <b>a partir do fechamento da contagem</b> (${new Date(relUltFech).toLocaleDateString('pt-BR')}) — o que entrou e saiu antes dele já está dentro do valor contado`:''}.
     ${naoConfere?`<b style="color:var(--vermelho)">${naoConfere} item(ns) não conferem</b> — são esses que precisam de investigação.`:'<b style="color:var(--verde)">tudo confere ✓</b>'}
     ${semBase?` · ${semBase} sem contagem de referência.`:''}</span>`;
   const rotBase = relUltData ? ('Contagem '+relData(relUltData)) : 'Contagem';
