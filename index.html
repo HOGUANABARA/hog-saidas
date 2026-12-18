@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.239 · saída que deixa o estoque negativo só passa com liberação da Evelise ou do Lucas; o vicryl 8-0 ficou com um nome só</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.240 · saída que deixa o estoque negativo só passa com liberação da Evelise ou do Lucas Amoras; o vicryl 8-0 ficou com um nome só</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -4620,9 +4620,14 @@ async function aprAjusteResolvido(i){
    O corte é `estoque.saldo` no ESTOQUE GERAL, lido na hora pelo material_id —
    nunca a soma dos locais (isso conta a mesma peça duas vezes) e nunca pelo
    nome (nome é chave de casamento, não de saldo).                           */
+/* ⚠️ SÃO DOIS LUCAS no cadastro, e o que libera é o de COMPRAS: id 4, login
+   `lucas`, Lucas Amoras ("o Amoras"). O id 8 é o `drlucas`, Dr Lucas, sócio,
+   que vê o Painel — ele NÃO entra aqui (ela, 18/12: "quem vai liberar junto
+   comigo é o lucas amoras"). Por isso o rótulo traz o sobrenome: "Lucas" sozinho
+   na caixa deixaria dúvida sobre qual dos dois assinou a liberação.           */
 const NEG_LIBERA = [            // quem libera — LOGIN do cadastro de usuários
-  { login:'evelise', rot:'Evelise' },
-  { login:'lucas',   rot:'Lucas'   }
+  { login:'evelise', rot:'Evelise'      },
+  { login:'lucas',   rot:'Lucas Amoras' }
 ];
 function negN(v){ const n = Number(v)||0; return (Math.round(n*100)/100).toString().replace('.',','); }
 
@@ -4670,7 +4675,7 @@ async function negLiberar(fora){
       titulo: '⛔ O estoque ficaria negativo',
       texto: 'Aprovar assim deixa o saldo abaixo de zero:\n\n' + lista
            + '\n\nSe o saldo é que está atrasado (nota não lançada, contagem antiga), o certo é'
-           + ' acertar o estoque antes. Só a Evelise ou o Lucas liberam — com a senha deles.',
+           + ' acertar o estoque antes. Só a Evelise ou o Lucas Amoras liberam — com a senha deles.',
       ok: 'Liberar e aprovar',
       campos: [
         { id:'quem', rot:'Quem está liberando', tipo:'lista', valor:quem,
@@ -4684,7 +4689,7 @@ async function negLiberar(fora){
     quem = String(r.quem||'').trim().toLowerCase();
     motivo = String(r.motivo||'').trim();
     const dono = NEG_LIBERA.find(x => x.login === quem);
-    if (!dono){ toast('Quem libera tem de ser a Evelise ou o Lucas.','erro'); continue; }
+    if (!dono){ toast('Quem libera tem de ser a Evelise ou o Lucas Amoras.','erro'); continue; }
     let u = null;
     try{
       const res = await sbFetch('rpc/fn_login','POST',{ p_login: quem, p_senha: r.senha });
