@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.240 · saída que deixa o estoque negativo só passa com liberação da Evelise ou do Lucas Amoras; o vicryl 8-0 ficou com um nome só</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.241 · Manutenção: o alerta de custo não cai mais em tela branca, Aparelhos parou de rolar para o lado e a letrinha cinza ficou legível</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -6417,6 +6417,13 @@ function trocarAba(aba) {
     toast('Seu perfil (' + perfilRot(SESSAO.perfil) + ') não tem acesso a esta tela.', 'erro');
     return;
   }
+  // v4.241 — man_cus, man_fin e man_vis deixaram de ter tela propria: a v4.151 MOVEU
+  // os cards deles para dentro de Pagamentos e de Demandas, e a aba de origem ficou um
+  // <div> vazio — mas continuava navegavel. Quem chegava pelo "abrir" do alerta de
+  // custo aguardando aprovacao caia numa TELA BRANCA. Agora o destino e onde o card esta.
+  if (aba==='man_cus' && podeAba('man_pag')) { manPagAba='custos'; aba='man_pag'; }
+  else if (aba==='man_fin' && podeAba('man_pag')) { manPagAba='lotes'; aba='man_pag'; }
+  else if (aba==='man_vis' && podeAba('man_acomp')) { aba='man_acomp'; manVisFoco=true; }
   document.getElementById('aba-btn-registro').classList.toggle('ativa', aba==='registro');
   document.getElementById('aba-btn-diversas').classList.toggle('ativa', aba==='diversas');
   document.getElementById('aba-btn-aprovacao').classList.toggle('ativa', aba==='aprovacao');
@@ -6468,7 +6475,7 @@ function trocarAba(aba) {
   if (aba==='painel'){ pnCarregar(); }
   if (aba==='saida_hc') { shcCarregar(); }   // v4.142
   if (aba==='man_pag') { manPagAbrir(); }   // v4.151 — custos e lotes na mesma tela
-  if (aba==='man_acomp') { setTimeout(manVisNaDemanda, 80); }
+  if (aba==='man_acomp') { setTimeout(manVisNaDemanda, 80); if(manVisFoco){ manVisFoco=false; setTimeout(function(){ var c=document.querySelector('#aba-man_acomp > .card:last-child'); if(c) c.scrollIntoView({block:'start',behavior:'smooth'}); }, 450); } }
   ['hig_inv','hig_comp','hig_orc','adm_orc','hig_rel','adm_inv','lio_inv','lio_saida','lio_comp','saida_hc','departamentos','sol_pedir','sol_sep','sol_ent','sol_compra','man_pedir','man_acomp','man_vis','man_cus','man_fin','man_pag','man_prest','man_equip','man_contr'].forEach(function(a){
     var b=document.getElementById('aba-btn-'+a); if(b) b.classList.toggle('ativa', aba===a);
     var p=document.getElementById('aba-'+a);      if(p) p.style.display = aba===a ? '' : 'none';
@@ -25998,8 +26005,12 @@ async function alIgnorar(id){
 </div>
 <!-- v4.106 — solicitação de manutenção: a jornada inteira (SQL 91, docs/fluxo-solicitacao-manutencao.md) -->
 <style>
+  /* v4.241 — o cinza do texto secundario estava em 3,5:1 sobre branco (o minimo
+     legivel e 4,5:1). Mesma familia de cor, so que legivel. Vale so dentro da
+     Manutencao: --cinza-4 segue igual no resto do app. */
+  :root{--man-cinza:#6B7879}
   .man-duas{display:grid;grid-template-columns:minmax(340px,1fr) 1.25fr;gap:22px}
-  .man-rot{display:flex;flex-direction:column;gap:3px;font-size:10.5px;font-weight:800;color:var(--cinza-4);text-transform:uppercase;letter-spacing:.3px}
+  .man-rot{display:flex;flex-direction:column;gap:3px;font-size:10.5px;font-weight:800;color:var(--man-cinza);text-transform:uppercase;letter-spacing:.3px}
   .man-rot input,.man-rot select,.man-rot textarea{text-transform:none;letter-spacing:0;font-weight:400;width:100%;min-width:0;box-sizing:border-box;
     font-family:var(--fonte);font-size:13px;border:1.5px solid var(--cinza-2);border-radius:8px;padding:7px 10px;background:#fff;color:var(--cinza-5)}
   .man-rot textarea{resize:vertical;min-height:58px}
@@ -26021,28 +26032,28 @@ async function alIgnorar(id){
   .man-tag{border-radius:20px;padding:2px 9px;font-size:11px;font-weight:700;white-space:nowrap;display:inline-block}
   .man-t-env{background:var(--azul-claro);color:var(--azul)} .man-t-sep{background:#FDF2E9;color:var(--laranja)}
   .man-t-par{background:#FEF9E7;color:#B7950B} .man-t-ok{background:var(--verde-claro);color:var(--verde)}
-  .man-t-dev{background:#FDEDEC;color:var(--vermelho)} .man-t-n{background:var(--cinza-2);color:var(--cinza-4)}
+  .man-t-dev{background:#FDEDEC;color:var(--vermelho)} .man-t-n{background:var(--cinza-2);color:var(--man-cinza)}
   .man-atraso{background:var(--vermelho);color:#fff}
   .man-u-PARADO{color:var(--vermelho);font-weight:800} .man-u-ATRAPALHA{color:var(--laranja);font-weight:700} .man-u-PODE_ESPERAR{color:var(--verde);font-weight:700}
   .man-tab tr.man-parada td{background:#FFF5F5}
-  .man-sub{display:block;font-size:11px;color:var(--cinza-4)}
+  .man-sub{display:block;font-size:11.5px;color:var(--man-cinza)}
   .man-kpis{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
   .man-k{display:flex;flex-direction:column;font-size:12px;border:1.5px solid var(--cinza-2);border-radius:9px;padding:6px 12px;cursor:pointer;min-width:92px;background:#fff}
-  .man-k .r{font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--cinza-4);font-weight:700}
+  .man-k .r{font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--man-cinza);font-weight:700}
   .man-k b{font-size:19px;color:var(--azul)} .man-k.on{border-color:var(--azul);background:var(--azul-claro)}
   .man-k.al b{color:var(--vermelho)} .man-k.al{border-color:#F5B7B1} .man-k.fixo{cursor:default}
   .man-midias{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
   .man-mi{width:92px;border:1px solid var(--cinza-2);border-radius:7px;overflow:hidden;background:#000;position:relative;font-size:10px}
   .man-mi img,.man-mi video{width:92px;height:70px;object-fit:cover;display:block;cursor:pointer}
   .man-mi .pdf{width:92px;height:70px;display:flex;align-items:center;justify-content:center;font-size:26px;background:var(--cinza-1);cursor:pointer}
-  .man-mi .leg{background:#fff;color:var(--cinza-4);padding:2px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .man-mi .leg{background:#fff;color:var(--man-cinza);padding:2px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .man-mi .x{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:18px;height:18px;font-size:11px;cursor:pointer}
-  .man-semfoto{font-size:12px;color:var(--cinza-4);padding:7px;border:1.5px dashed var(--cinza-2);border-radius:8px;text-align:center}
+  .man-semfoto{font-size:12px;color:var(--man-cinza);padding:7px;border:1.5px dashed var(--cinza-2);border-radius:8px;text-align:center}
   .man-ov{position:fixed;inset:0;background:rgba(20,30,45,.45);display:none;z-index:900;align-items:center;justify-content:center}
   .man-ov.on{display:flex}
   .man-mdl{background:#fff;border-radius:12px;width:min(1240px,96vw);max-height:94vh;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.25)}
   .man-mh{padding:12px 18px;border-bottom:1.5px solid var(--cinza-2);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-  .man-mh b{font-size:16px;color:var(--azul)} .man-mh .fecha{margin-left:auto;background:none;border:none;font-size:20px;cursor:pointer;color:var(--cinza-4)}
+  .man-mh b{font-size:16px;color:var(--azul)} .man-mh .fecha{margin-left:auto;background:none;border:none;font-size:20px;cursor:pointer;color:var(--man-cinza)}
   .man-trilha{display:flex;padding:8px 18px;border-bottom:1px solid var(--cinza-2);background:var(--cinza-1)}
   .man-passo{flex:1;text-align:center;font-size:10.5px;font-weight:700;color:var(--cinza-3);position:relative;padding-top:18px;min-width:0}
   .man-passo:before{content:'';position:absolute;top:5px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--cinza-2);z-index:1}
@@ -26050,18 +26061,18 @@ async function alIgnorar(id){
   .man-passo:first-child:after{display:none}
   .man-passo.feito{color:var(--verde)} .man-passo.feito:before,.man-passo.feito:after{background:var(--verde)}
   .man-passo.agora{color:var(--azul)} .man-passo.agora:before{background:var(--azul);box-shadow:0 0 0 4px var(--azul-claro)} .man-passo.agora:after{background:var(--verde)}
-  .man-passo .d{display:block;font-weight:400;color:var(--cinza-4);font-size:10px}
+  .man-passo .d{display:block;font-weight:400;color:var(--man-cinza);font-size:10px}
   .man-mb{padding:14px 18px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px;align-content:start}
   .man-full{min-width:0;grid-column:1/-1}
   .man-t-at{background:#FDECEA;color:#B03A2E;border:1px solid #F5B7B1}
   .man-ext td{vertical-align:top}
-  .man-ext-ag td{opacity:.72}
+  .man-ext-ag td{color:var(--man-cinza);font-style:italic}   /* v4.241 — era opacity:.72, que derrubava o contraste para ~2,8:1 */
   .man-ext-pago td{background:#F2FBF5}
   .man-ext-tot td{background:#EEF3F8;border-top:2px solid var(--azul)}
   .man-dob{border:1.5px solid var(--cinza-2);border-radius:9px;margin-bottom:7px;font-size:13px;background:#fff}
   .man-dob>summary{cursor:pointer;padding:7px 10px;display:flex;align-items:center;gap:7px;list-style:none;font-size:12.5px}
   .man-dob>summary::-webkit-details-marker{display:none}
-  .man-dob>summary::before{content:'▸';color:var(--cinza-4);font-size:11px}
+  .man-dob>summary::before{content:'▸';color:var(--man-cinza);font-size:11px}
   .man-dob[open]>summary::before{content:'▾'}
   .man-dob>summary b{color:var(--azul)}
   .man-dob>summary .man-sub{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -26072,13 +26083,13 @@ async function alIgnorar(id){
   .man-hist-wrap table{width:100%;border-collapse:collapse}
   .man-hist-wrap td{padding:5px 8px;border-bottom:1px solid var(--cinza-2);font-size:12.5px;vertical-align:top}
   .man-hist-wrap tr:last-child td{border-bottom:none}
-  .man-hist-wrap td.q{white-space:nowrap;color:var(--cinza-4);width:1%}
+  .man-hist-wrap td.q{white-space:nowrap;color:var(--man-cinza);width:1%}
   .man-col{min-width:0}
   .man-col h4{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--azul)}
   .man-bloco{border:1.5px solid var(--cinza-2);border-radius:9px;padding:9px 11px;margin-bottom:8px;font-size:13px}
   .man-bloco.agora{border-color:var(--azul);background:#F7FBFF}
   .man-par{display:flex;justify-content:space-between;gap:8px;padding:2px 0;font-size:12.5px}
-  .man-par span:first-child{color:var(--cinza-4)}
+  .man-par span:first-child{color:var(--man-cinza)}
   .man-orc{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed var(--cinza-2);font-size:12.5px}
   .man-orc:last-child{border-bottom:none}
   .man-orc.aprov{background:var(--verde-claro);border-radius:6px;padding:5px 6px}
@@ -26088,6 +26099,22 @@ async function alIgnorar(id){
   .man-ok{background:var(--verde-claro);border-left:3px solid var(--verde);padding:6px 10px;font-size:12.5px;color:#145A32;border-radius:0 6px 6px 0;margin-bottom:10px}
   .man-hr{border:none;border-top:1px dashed var(--cinza-2);margin:8px 0}
   .man-acoes{white-space:nowrap}
+  /* v4.241 — a casa ja tem esta regra para as tabelas largas (o comentario
+     "Tabelas com muitas colunas ganham rolagem lateral propria", no topo do arquivo),
+     mas nenhuma aba da Manutencao estava na lista: o excesso estourava o card e fazia
+     a PAGINA inteira rolar para o lado. Agora a rolagem, se houver, fica na caixa. */
+  #man-acomp-box,#man-vis-box,#man-cus-box,#man-fin-box,#man-prest-box,
+  #man-equip-box,#man-contr-box,#man-pedir-box{overflow-x:auto}
+  /* Aparelhos tem 8 colunas e estourava a largura. Medido com os 36 aparelhos reais,
+     a 1024px: cabecalho que quebra + celula mais justa + a caixa usando a folga do
+     card fazem a tabela caber em 937px, com as 8 colunas e os 3 botoes inteiros.
+     De quebra a tela encolheu de 3.917px para 3.465px: a linha caiu de 113 para 47px.
+     Deixar os botoes quebrarem sairia pior — cabia, mas a tela ia a 4.755px. */
+  #man-equip-box,#man-prest-box{margin:0 -12px}   /* Prestadores passava por 14px; a folga do card resolve */
+  #man-equip-box .hg-tab th{white-space:normal}
+  #man-equip-box .hg-tab th,#man-equip-box .hg-tab td{padding:6px 5px}
+  #man-equip-box .man-acoes{white-space:nowrap}
+  #man-equip-box .man-acoes .man-b{padding:3px 8px;font-size:11px}
   @media(max-width:900px){ .man-duas,.man-mb{grid-template-columns:1fr} .man-ocm{display:none}
     .man-trilha{padding:8px 6px} .man-passo{font-size:0} .man-passo.agora{font-size:10px} .man-passo .d{display:none} }
   @media(max-width:520px){ .man-grade{grid-template-columns:1fr} .man-ocs{display:none} .man-tag{white-space:normal} .man-acoes{white-space:normal} }
@@ -31944,6 +31971,7 @@ async function manFinCarregar(){
 // Prestadores · Contratos. Nada foi reescrito: os cards antigos são MOVIDOS para
 // dentro das telas novas, então cada botão continua sendo o mesmo botão.
 let manPagAba='custos';
+let manVisFoco=false;   // v4.241 — quem pediu Visitas chega em Demandas e e levado ate o card
 function manPagMover(){
   const dC=document.getElementById('man-pag-custos'), dL=document.getElementById('man-pag-lotes');
   const cC=document.querySelector('#aba-man_cus > .card'), cL=document.querySelector('#aba-man_fin > .card');
