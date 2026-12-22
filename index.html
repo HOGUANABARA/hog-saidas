@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.241 · Manutenção: o alerta de custo não cai mais em tela branca, Aparelhos parou de rolar para o lado e a letrinha cinza ficou legível</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.242 · Saída que deixa o estoque negativo para no LANÇAMENTO, na hora, e só passa com a liberação da Evelise ou do Lucas Amoras</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -3830,8 +3830,17 @@ async function enviarAprovacao() {
   // v4.58 + v4.219 — a conferência acontece AQUI, com a técnica ainda na tela
   if (!await lancConferir(medico, data, tipos)) return;
 
+  // v4.242 — ྪltima porta antes de gravar: saldo que fica negativo para a ficha e
+  // chama quem pode liberar. Vem DEPOIS da conferência do padrão de propósito —
+  // quem volta para ajustar a ficha mudaria as quantidades, e a liberação dada
+  // sobre as quantidades velhas não valeria mais.
+  const neg = await negNoLancamento(itens.map(it => ({ nome: it.nome,
+                qtd: (it.qtds||[]).reduce((a,x)=> a + (parseFloat(x)||0), 0) })));
+  if (!neg.ok) { toast('Lançamento não enviado — nada foi gravado.',''); return; }
+
   const tiposComProto = tipos.map(t => ({ ...t, protocolosLabel: (t.protocolos||[]).join(' + ') || '—' }));
   const reg = { id: Date.now(), medico, data, fellow: document.getElementById('sel-fellow').value, tipos: tiposComProto, itens, registrado_em: new Date().toLocaleString('pt-BR'), status: 'pendente' };
+  if (neg.carimbo) { reg.negCarimbo = neg.carimbo; reg.negIds = neg.ids; }
   pendentes.push(reg);
   atualizarBadge();
 
@@ -3993,6 +4002,9 @@ async function enviarSupabase(reg) {
         material_id: mat.id, local_id: localId,
         qtd: -qtd, periodo_cirurgico_id: periodoId,
         aprovado: false, registrado_por: quem,
+        // v4.242 — liberação do negativo dada no lançamento fica gravada no próprio
+        // movimento: é por ela que a aprovação sabe que não precisa perguntar de novo.
+        ...(reg.negIds && reg.negIds.has(mat.id) ? { observacao: reg.negCarimbo } : {}),
       });
       // v4.14c — peça nova usada não some: entra suja na fila do bem.
       // Só depois da baixa, e sem poder derrubá-la.
@@ -4666,17 +4678,25 @@ async function negConferir(itens){
 
 /* Pede a liberação. Devolve {login, rot, nome, motivo} ou null.
    Três tentativas: senha errada reabre a caixa com o motivo que já foi escrito. */
-async function negLiberar(fora){
+async function negLiberar(fora, ondeEstou){
+  /* v4.242 — a mesma caixa serve aos dois momentos. No LANÇAMENTO quem lê
+     é a técnica no meio da sala, que não libera nada: o texto manda parar e
+     chamar. Na APROVAÇÃO quem lê é a gestora, que decide. */
+  const noLanc = (ondeEstou === 'lancamento');
   const lista = fora.map(f => '• ' + f.nome + ' — saldo ' + negN(f.saldo)
                  + ', saída ' + negN(f.qtd) + ' → fica ' + negN(f.fica)).join('\n');
   let quem = NEG_LIBERA[0].login, motivo = '';
   for (let tentativa = 1; tentativa <= 3; tentativa++){
     const r = await hogPergunta({
-      titulo: '⛔ O estoque ficaria negativo',
-      texto: 'Aprovar assim deixa o saldo abaixo de zero:\n\n' + lista
-           + '\n\nSe o saldo é que está atrasado (nota não lançada, contagem antiga), o certo é'
-           + ' acertar o estoque antes. Só a Evelise ou o Lucas Amoras liberam — com a senha deles.',
-      ok: 'Liberar e aprovar',
+      titulo: noLanc ? '⛔ O sistema diz que este material acabou' : '⛔ O estoque ficaria negativo',
+      texto: (noLanc
+           ? 'Pelo sistema não há mais isto em casa:\n\n' + lista
+             + '\n\nPare e chame a Evelise ou o Lucas Amoras agora — eles liberam aqui, com a'
+             + ' senha deles. Se a quantidade está errada, feche esta caixa e corrija a ficha.'
+           : 'Aprovar assim deixa o saldo abaixo de zero:\n\n' + lista
+             + '\n\nSe o saldo é que está atrasado (nota não lançada, contagem antiga), o certo é'
+             + ' acertar o estoque antes. Só a Evelise ou o Lucas Amoras liberam — com a senha deles.'),
+      ok: noLanc ? 'Liberar e enviar' : 'Liberar e aprovar',
       campos: [
         { id:'quem', rot:'Quem está liberando', tipo:'lista', valor:quem,
           opcoes: NEG_LIBERA.map(x=>({ v:x.login, r:x.rot })) },
@@ -4705,6 +4725,61 @@ function negCarimbo(lib){
        + new Date().toLocaleString('pt-BR') + ' — ' + lib.motivo;
 }
 
+/* ═══ v4.242 — A TRAVA DO NEGATIVO NASCE NO LANÇAMENTO ═════════════════════
+   Ela, 17/12: "saída negativa tem que acontecer no lançamento, não na
+   aprovação. Se o saldo está negativo precisa chamar a Evelise ou o Lucas
+   para resolver na hora". Em 22/12, com o print do CARBACOL em −1:
+   "deram saída com saldo negativo".
+
+   O carbacol mostra por que a v4.238 não bastava. O saldo zerou em 17/12 e a
+   trava avisou só na APROVAÇÃO de 18/12, 18:04 — horas depois da cirurgia,
+   com a técnica já em casa. Quem poderia ir até a prateleira conferir o frasco
+   nunca viu o aviso; sobrou para a gestora, que liberou duas vezes achando que
+   o saldo é que estava atrasado (está escrito nos movimentos 10716 e 10599:
+   "deve estar errado no sistema"). Não estava: a Ophthalmos não entregou o
+   pedido #167 e o estoque acabou mesmo.
+
+   A ficha grava `aprovado=false` e não move saldo — então aqui a conta é "o
+   que ESTE lançamento ainda vai tirar", sobre o saldo de agora. Quem libera é
+   a mesma dupla, com a mesma senha (`negLiberar`), e o carimbo viaja na
+   observação da movimentação: na aprovação a trava reconhece o carimbo e não
+   pergunta de novo. Pedir a mesma senha duas vezes no mesmo dia é o caminho
+   mais curto para a liberação virar automática.
+
+   Entrada: [{nome, qtd}] — a ficha cirúrgica soma as colunas dos tipos antes
+   de chamar; a saída diversa manda uma linha por item. Devolve
+   {ok, carimbo, ids} — `ok:false` só quando a caixa foi fechada sem liberar. */
+async function negNoLancamento(brutos){
+  if (!(sbUrl && sbKey)) return { ok:true };
+  const soma = {};
+  for (const b of (brutos||[])){
+    const q = Number(b && b.qtd) || 0;
+    if (!(q > 0)) continue;
+    const mat = (typeof resolverMaterial === 'function') ? resolverMaterial(b.nome) : null;
+    if (!mat) continue;                                   // fora do cadastro: já vira alerta próprio
+    if (typeof matRemessa !== 'undefined' && matRemessa[mat.id]) continue;  // peça que circula não baixa estoque
+    const a = soma[mat.id] || (soma[mat.id] = { qtd:0, nome: mat.nome });
+    a.qtd += q;                                           // o mesmo item em dois tipos de cirurgia soma
+  }
+  const itens = Object.keys(soma).map(id => ({ material_id:Number(id),
+                                               nome: soma[id].nome, qtd: soma[id].qtd }));
+  if (!itens.length) return { ok:true };
+  const fora = await negConferir(itens);                  // v4.238 — lê o Estoque Geral na hora
+  if (!fora.length) return { ok:true };
+  const lib = await negLiberar(fora, 'lancamento');
+  if (!lib) return { ok:false };
+  return { ok:true, carimbo: negCarimbo(lib), ids: new Set(fora.map(f => f.material_id)) };
+}
+
+/* v4.242 — item cujo movimento já traz a liberação do lançamento não é
+   perguntado outra vez na aprovação: a mesma dupla já decidiu, com senha, e
+   está escrito na observação. Só pula quando TODAS as linhas daquele material
+   trazem o carimbo — linha nova no mesmo período volta a perguntar. */
+function negJaLiberado(p, materialId){
+  const its = (p.itens||[]).filter(it => Number(it.material_id) === Number(materialId));
+  return its.length > 0 && its.every(it => /Saldo negativo liberado/.test(String(it.observacao||'')));
+}
+
 async function aprovar(i) {
   const p = pendentes[i];
   if (!exigirAssinatura('Aprovar saída de material')) return;
@@ -4712,7 +4787,8 @@ async function aprovar(i) {
   // aprovado pela metade enquanto a liberação não acontece.
   let negLib = null, negIds = new Set();
   if (sbUrl && sbKey && p.itens?.length) {
-    const fora = await negConferir(p.itens);
+    // v4.242 — o que já foi liberado no lançamento não é perguntado de novo
+    const fora = (await negConferir(p.itens)).filter(f => !negJaLiberado(p, f.material_id));
     if (fora.length) {
       negLib = await negLiberar(fora);
       if (!negLib) { toast('Aprovação cancelada — nada foi gravado.',''); return; }
@@ -6192,6 +6268,11 @@ async function enviarDiversas() {
       ? `Enviar ${itens.length} item(ns) para aprovação?\n\n🏥 Cirurgia externa — ${D.medico} · ${D.hospital} · ${D.data.split('-').reverse().join('/')}\n\nO material sai do estoque do HOG e o custo entra no relatório de cirurgia externa.`
       : `Enviar ${itens.length} item(ns) para aprovação?\nDestino: ${destino} — Data: ${data.split('-').reverse().join('/')}`)) return;
 
+  // v4.242 — a saida diversa tambem baixa estoque: mesma trava, mesma dupla,
+  // mesma senha. Depois do confirm, para não incomodar quem só abriu a tela.
+  const neg = await negNoLancamento(itens.map(it => ({ nome: it.nome, qtd: parseFloat(it.qtd) })));
+  if (!neg.ok) { toast('Saída não enviada — nada foi gravado.',''); return; }
+
   try {
     const localId = await getEstoqueGeralId();
     const naoEnc = [];
@@ -6210,12 +6291,13 @@ async function enviarDiversas() {
         // paciente?". Ia: paciente e procedimento só existiam no papel impresso,
         // então toda reimpressão pedia tudo de novo. Agora vão na observação, que
         // é o que o lançamento guarda. (Decisão dela em 22/10, "3 - sim".)
-        observacao: ehCex
+        observacao: (ehCex
           ? ('Cirurgia externa — ' + D.medico + ' · ' + D.hospital + ' · ' + D.data
              + (D.atend ? (' · atendimento ' + D.atend) : '')
              + (D.proc ? (' · ' + D.proc) : '')
              + (D.paciente ? (' · paciente: ' + D.paciente) : ''))
-          : ('Saída diversa — ' + destino + ' — ' + data),
+          : ('Saída diversa — ' + destino + ' — ' + data))
+          + ((neg.ids && neg.ids.has(mat.id)) ? (' | ' + neg.carimbo) : ''),
       });
     }
     if (naoEnc.length) {
