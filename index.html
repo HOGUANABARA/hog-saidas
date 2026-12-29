@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.243 · Orçamentos CC: item novo não traz mais fornecedor de fora para dentro do orçamento, e a fila de espera separa por fornecedor</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.244 · Comprar peça de enxoval pelo livro de remessas voltou a funcionar: o item ia para o orçamento com um campo que a tabela não tem</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -22400,12 +22400,18 @@ async function rmComprarBem(bemId){
         cotacao_id: cotId, material_id: matId, material_nome: b.nome,
         qtd_desejada: qtd, saldo_no_momento: total,
         grupo: 'Orçamento 1',
-        observacao: (r.obs||'').trim() || null });
+        // v4.244 — era `observacao`, coluna que `cotacao_itens` NUNCA teve: a tabela
+        // guarda `obs_produto` (o que o fornecedor lê) e `obs_interna` (a nota da casa).
+        // O POST voltava 400 e NADA era gravado — este botão nunca funcionou. O campo
+        // é a resposta a "Por que está comprando", que não vai para o fornecedor.
+        obs_interna: (r.obs||'').trim() || null });
       toast('"'+b.nome+'" no orçamento #'+cotId+' ✓ — siga pela aba Orçamentos.','sucesso');
     }
     rmFornsServico = null;
     rmCarregar();
-  }catch(e){ toast('Erro: '+e.message+' — rode o SQL da v4.12 se ainda não rodou.','erro'); }
+  // v4.244 — o aviso mandava "rode o SQL da v4.12" em qualquer falha, e a falha de
+  // verdade era o campo errado no POST: quem tentasse ia investigar o lugar errado.
+  }catch(e){ toast('Não consegui mandar para orçamento: '+e.message,'erro'); }
 }
 
 // ── quanto o enxoval está se desgastando ─────────────────────────────
