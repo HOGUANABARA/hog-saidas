@@ -552,7 +552,7 @@ details[open] summary { margin-bottom: 6px; }
 <header>
   <div>
     <h1>🏥 HOG — Centro Cirúrgico</h1>
-    <div class="sub">Registro de Saídas de Materiais — v4.242 · Saída que deixa o estoque negativo para no LANÇAMENTO, na hora, e só passa com a liberação da Evelise ou do Lucas Amoras</div>
+    <div class="sub">Registro de Saídas de Materiais — v4.243 · Orçamentos CC: item novo não traz mais fornecedor de fora para dentro do orçamento, e a fila de espera separa por fornecedor</div>
   </div>
   <div class="badge-perfil" id="badge-usuario" onclick="menuUsuario()" style="cursor:pointer" title="Trocar senha ou sair">👤 —</div>
 </header>
@@ -7497,25 +7497,47 @@ function fcGrupos(){
   const s = new Set(fcFila.map(f=>f.grupo));
   if(typeof coFornGrupo!=='undefined' && coFornGrupo) Object.keys(coFornGrupo).forEach(g=>s.add(g));
   if(typeof coItens!=='undefined' && Array.isArray(coItens)) coItens.forEach(it=>s.add(it.grupo||'Orçamento 1'));
-  if(!s.size) s.add('Orçamento 1');
   return [...s].sort();
+}
+// v4.243 — dos 67 pedidos feitos pela fila até 29/12, 65 foram para 'Orçamento 1': era
+// a opção já marcada, e é também o nome do orçamento de um fornecedor. Agora a opção
+// marcada separa por fornecedor. Quem pede não precisa ter a cotação aberta na tela.
+let fcDeQuem = {};      // nome do orçamento aberto → [fornecedor_id]
+async function fcLerOrcamentos(){
+  fcDeQuem = {};
+  if(!coFornecedores.length){ try{ coFornecedores = (await sbFetch('fornecedores?select=id,nome&order=nome.asc')) || []; }catch(e){} }
+  try{
+    const c = (await sbFetch('cotacoes?select=fornecedores_grupo&status=eq.aberta'+((await origemPronta())?'&origem=eq.INSUMO':'')+'&order=id.desc&limit=1')) || [];
+    fcDeQuem = (c[0] && c[0].fornecedores_grupo) || {};
+  }catch(e){}
+}
+function fcGrupoPorFornecedor(fid){
+  if(!fid) return 'Sem fornecedor definido';
+  // orçamento só dele primeiro; o que compara dois fornecedores serve em segundo lugar
+  const dele = Object.keys(fcDeQuem).filter(g => (fcDeQuem[g]||[]).includes(fid))
+                     .sort((a,b) => fcDeQuem[a].length - fcDeQuem[b].length);
+  return dele[0] || coFornNomeById(fid);
 }
 
 // ── janela: para qual orçamento vão os selecionados ──
-function fcAbrirEscolha(){
+async function fcAbrirEscolha(){
   if(!ccSel.size){ toast('Marque primeiro (☑) os itens que quer pedir.',''); return; }
-  const grupos = fcGrupos();
-  fcSelDestino = grupos[0];
+  await fcLerOrcamentos();   // v4.243
+  const grupos = [...new Set(fcGrupos().concat(Object.keys(fcDeQuem)))].sort();
+  fcSelDestino = '__forn__';
+  const separa = [...new Set(ccDados.filter(r=>ccSel.has(r.material_id)).map(r=>fcGrupoPorFornecedor(r.fornecedor_padrao_id)))].sort();
   const linhas = grupos.map(g=>{
     const n = fcFila.filter(f=>f.grupo===g).length;
-    const forns = (typeof coFornGrupo!=='undefined' && coFornGrupo[g]||[])
+    const forns = (fcDeQuem[g] || (typeof coFornGrupo!=='undefined' && coFornGrupo[g]) || [])
       .map(fid=> typeof coFornNomeById==='function' ? coFornNomeById(fid) : '').filter(Boolean).join(' · ');
     return `<div class="fc-opc" data-g="${fcEsc(g)}" onclick="fcEscolher(this)">🗂️ <b>${fcEsc(g)}</b>
       <span style="margin-left:auto;font-size:11px;color:var(--cinza-4);font-weight:400">${n} em espera${forns?' · '+fcEsc(forns):''}</span></div>`;
   }).join('');
   const box = document.getElementById('fc-modal');
   box.querySelector('#fc-qtd').textContent = ccSel.size;
-  box.querySelector('#fc-opcoes').innerHTML = linhas +
+  box.querySelector('#fc-opcoes').innerHTML =
+    `<div class="fc-opc" data-g="__forn__" onclick="fcEscolher(this)">🏪 <b>Separar por fornecedor</b>
+      <span style="margin-left:auto;font-size:11px;color:var(--cinza-4);font-weight:400">${fcEsc(separa.join(' · '))}</span></div>` + linhas +
     `<div class="fc-opc" data-g="__novo__" onclick="fcEscolher(this)">➕ <b>Criar orçamento novo</b>
       <span style="margin-left:auto;font-size:11px;color:var(--cinza-4);font-weight:400">nomear na hora</span></div>`;
   box.querySelector('.fc-opc').classList.add('sel');
@@ -7531,7 +7553,7 @@ function fcEscolher(el){
 }
 function fcAtualizaBotaoModal(){
   const b=document.getElementById('fc-ok'); if(!b) return;
-  b.textContent = fcSelDestino==='__novo__' ? '✓ Criar e enviar' : ('✓ Enviar para '+fcSelDestino);
+  b.textContent = fcSelDestino==='__forn__' ? '✓ Enviar separado por fornecedor' : fcSelDestino==='__novo__' ? '✓ Criar e enviar' : ('✓ Enviar para '+fcSelDestino);
 }
 function fcFecharModal(){ document.getElementById('fc-modal').classList.remove('on'); }
 
@@ -7549,14 +7571,15 @@ async function fcConfirmar(){
     const gt = (typeof ccGatilho==='function') ? ccGatilho(r) : {};
     const sug = gt.sugestao || Math.max(0, Math.round((Number(r.estoque_minimo)||0)-(Number(r.saldo)||0)));
     linhas.push({ material_id: mid, material_nome: r.material, qtd: sug>0?sug:null,
-                  grupo, observacao: obs||null, pedido_por: quem });
+                  grupo: grupo==='__forn__' ? fcGrupoPorFornecedor(r.fornecedor_padrao_id) : grupo,   // v4.243
+                  observacao: obs||null, pedido_por: quem });
   }
   if(!linhas.length){ toast('Nada a enviar.',''); return; }
   try{
     await sbFetch('fila_compra','POST',linhas);
     ccSel.clear(); fcFecharModal();
     await fcCarregar(); ccRender();
-    toast(linhas.length+' item(ns) na fila de '+grupo+' ✓ — quem cuida de compras vai ver.','sucesso');
+    toast(linhas.length+' item(ns) na fila de '+[...new Set(linhas.map(l=>l.grupo))].join(' · ')+' ✓ — quem cuida de compras vai ver.','sucesso');
   }catch(e){
     toast('Não consegui gravar a fila: '+e.message+' — rode o 40_fila_compra.sql.','erro');
   }
@@ -7684,7 +7707,7 @@ function ccMarcarClasse(classe){
 async function ccOrcarSelecionados(){
   if(!ccSel.size){ toast('Marque primeiro (☑) os itens que pretende orçar.',''); return; }
   if(!exigirSenhaCompras()) return;
-  if(!await coEscolherDestino(ccSel.size)) return;   // v4.219 — para qual orçamento
+  if(!await coEscolherDestino(ccSel.size, ccDados.filter(r=>ccSel.has(r.material_id)).map(r=>r.fornecedor_padrao_id))) return;   // v4.219 — para qual orçamento
   let n=0;
   for(const mid of ccSel){ if(acEnviarParaCotacao(mid, true)) n++; }
   ccSel.clear();
@@ -7795,14 +7818,15 @@ async function acSalvarMinimo(materialId, inp){
 // enviar para cotação (Etapa 2) — pede senha de compras
 async function ccOrcar(materialId){
   if(!exigirSenhaCompras()) return;
-  if(!await coEscolherDestino(1)) return;   // v4.219 — para qual orçamento
+  const rr = ccDados.find(x=>x.material_id===materialId);
+  if(!await coEscolherDestino(1, [rr && rr.fornecedor_padrao_id])) return;   // v4.219 — para qual orçamento
   acEnviarParaCotacao(materialId);
 }
 async function ccOrcarClasse(classe){
   if(!exigirSenhaCompras()) return;
   const doGrupo = ccDados.filter(r=>(r.classe_compra||'ESPORADICO')===classe && ccGatilho(r).compra);
   if(!doGrupo.length){ toast('Nada a orçar nesta classe.',''); return; }
-  if(!await coEscolherDestino(doGrupo.length)) return;   // v4.219 — para qual orçamento
+  if(!await coEscolherDestino(doGrupo.length, doGrupo.map(r=>r.fornecedor_padrao_id))) return;   // v4.219 — para qual orçamento
   let n=0;
   for(const r of doGrupo){ if(acEnviarParaCotacao(r.material_id, true)) n++; }
   if(typeof coRender === 'function') coRender();
@@ -7822,17 +7846,17 @@ function acEnviarParaCotacao(materialId, silencioso){
   const gt = ccGatilho(r);
   const sug = gt.sugestao || Math.max(0, Math.round((Number(r.estoque_minimo)||0) - (Number(r.saldo)||0)));
   const op1 = coOpVazia(1);
-  if (r.fornecedor_padrao_id) op1.fornecedor_id = r.fornecedor_padrao_id;
-  if (r.marca) op1.marca = r.marca;
+  const novo = {}, gDest = (typeof coGrupoAtual !== 'undefined' ? coGrupoAtual : 'Orçamento 1');
+  coPorHabitual(novo, op1, r.fornecedor_padrao_id, r.marca, gDest);   // v4.243
   const cad = ccCadastro[r.material_id] || {};
-  coItens.push(coContexto({
+  coItens.push(Object.assign(novo, coContexto({
     id: null, material_id: r.material_id, material_nome: r.material,
     qtd_desejada: sug > 0 ? sug : null, saldo: Number(r.saldo)||0, minimo: Number(r.estoque_minimo)||0,
     descricao_nf: cad.descricao_nf || '',   // já vem do cadastro (vai no texto do WhatsApp)
-    grupo: (typeof coGrupoAtual !== 'undefined' ? coGrupoAtual : 'Orçamento 1'),
+    grupo: gDest,
     opcoes: [op1, coOpVazia(2), coOpVazia(3)]
   }, { qtd_kit: cad.qtd_kit, unidade: cad.unidade_medida,
-       uc_valor: r.uc_valor_unitario, uc_data: r.uc_data, consumo: r.consumo_medio_mensal }));
+       uc_valor: r.uc_valor_unitario, uc_data: r.uc_data, consumo: r.consumo_medio_mensal })));
   if (!silencioso && typeof coRender === 'function') coRender();
   if (!silencioso){ trocarAba('cotacao'); toast(r.material + ' no Orçamento CC ✓','sucesso'); }   // v4.25 — cai direto no orçamento
   return true;
@@ -8139,20 +8163,36 @@ async function coOrcGarantir(nome){
 // muda sozinho ao abrir e fechar cartão (`coAlternarGrupo`) e ao criar grupo. Era assim
 // que o item aparecia no orçamento errado. Só o "item fora da vitrine" perguntava.
 // Devolve o nome escolhido, já deixando-o ativo, ou null se ela desistiu.
-async function coEscolherDestino(quantos){
+// v4.243 — `habituais`: o fornecedor habitual de cada item que está entrando. A janela
+// mostra de quem é cada orçamento, põe na frente o que combina e diz quando nenhum combina.
+async function coEscolherDestino(quantos, habituais){
   if(coOrcFoco) return coOrcFoco;                        // janela presa: não há escolha
+  // vindo da lista de compras a cotação pode não ter sido aberta ainda: sem ela o item
+  // caía calado no 'Orçamento 1', que existe no banco e é de um fornecedor
+  if(coCotacaoId===null && !(coItens||[]).length){ try{ await coCarregar(); }catch(e){} }
+  if(!coFornecedores.length){ try{ coFornecedores = (await sbFetch('fornecedores?select=id,nome&order=nome.asc')) || []; }catch(e){} }
   const gs = (typeof coGruposDistintos==='function' ? coGruposDistintos() : []).filter(coGrupoVale);
   if(!gs.length) return coGrupoAtual || 'Orçamento 1';   // cotação nova: nada a escolher
   const n = Number(quantos)||1;
-  const opcoes = gs.map(g => ({
-    rot: g, ico: '🗂️', valor: g,
-    desc: (coItens||[]).filter(it=>(it.grupo||'Orçamento 1')===g).length + ' item(ns) hoje'
-  }));
-  opcoes.push({ rot:'Novo orçamento…', ico:'➕', valor:'__novo__',
-                desc:'abre um orçamento só para o que está entrando' });
+  const habs = [...new Set((habituais||[]).filter(Boolean))];
+  const combina = g => habs.filter(f => (coFornGrupo[g]||[]).includes(f)).length;
+  const ordenados = gs.slice().sort((a,b) => combina(b) - combina(a));
+  const opcoes = ordenados.map(g => {
+    const forns = (coFornGrupo[g]||[]).map(coFornNomeById).join(' × ') || 'sem fornecedor ainda';
+    return { rot: g, ico: combina(g) ? '✅' : '🗂️', valor: g,
+      desc: forns + ' · ' + (coItens||[]).filter(it=>(it.grupo||'Orçamento 1')===g).length + ' item(ns) hoje'
+          + (combina(g) ? (habs.length===1 ? ' · é o fornecedor habitual' : ' · habitual de parte destes itens') : '') };
+  });
+  const nenhum = habs.length && !gs.some(combina);
+  const nomeHab = habs.length===1 ? coFornNomeById(habs[0]) : '';
+  const opNovo = { rot:'Novo orçamento…', ico:'➕', valor:'__novo__',
+                desc:'abre um orçamento só para o que está entrando' };
+  if(nenhum) opcoes.unshift(opNovo); else opcoes.push(opNovo);
   const esc = await hogMenu({
     titulo: n>1 ? ('Para qual orçamento vão os '+n+' itens?') : 'Para qual orçamento vai o item?',
-    texto: 'O que você escolher aqui é onde o item entra. Dá para arrastar depois, se mudar de ideia.',
+    texto: (habs.length===1 ? 'Fornecedor habitual: ' + nomeHab + (nenhum ? ' — nenhum orçamento aberto é dele.' : '.')
+          : habs.length>1 ? 'Estes itens têm ' + habs.length + ' fornecedores habituais: ' + habs.map(coFornNomeById).join(', ') + '.' : '')
+         + (habs.length ? '\n' : '') + 'Em orçamento de outro fornecedor o item entra, mas o habitual dele não vai junto.',
     opcoes });
   if(!esc) return null;
   let destino = esc;
@@ -8160,7 +8200,7 @@ async function coEscolherDestino(quantos){
     const r = await hogPergunta({ titulo:'Novo orçamento', ok:'Criar',
       texto:'O orçamento começa a existir quando o primeiro item entra nele.',
       campos:[{ id:'nome', rot:'Nome do orçamento', tipo:'texto',
-                valor:'Orçamento '+(gs.length+1), obrigatorio:true }] });
+                valor: nomeHab || ('Orçamento '+(gs.length+1)), obrigatorio:true }] });
     destino = r && String(r.nome||'').trim();
     if(!destino) return null;
     if(!coFornGrupo[destino]) coFornGrupo[destino] = [];
@@ -8569,7 +8609,7 @@ async function coPuxarAlerta(){
     const aPuxar = ccDados.filter(r => ccGatilho(r).compra && !ccAndamento[r.material_id]
                                        && !coItens.find(x=>x.material_id===r.material_id));
     if(!aPuxar.length){ toast('Nenhum item novo a puxar.',''); return; }
-    if(!await coEscolherDestino(aPuxar.length)) return;
+    if(!await coEscolherDestino(aPuxar.length, aPuxar.map(r=>r.fornecedor_padrao_id))) return;
     coSnapshotUndo = JSON.stringify({ itens: coItens, forn: coFornGrupo });
     let add=0;
     for(const r of ccDados){
@@ -8612,7 +8652,7 @@ function coDesfazerPuxada(){
 async function coAddBusca(idx){
   const m=coBuscaRes[idx]; if(!m) return;
   if(coItens.find(x=>x.material_id===m.id)){ toast('Item já está na cotação.',''); return; }
-  if(!await coEscolherDestino(1)) return;   // v4.219 — para qual orçamento
+  if(!await coEscolherDestino(1, [m.fornecedor_padrao_id])) return;   // v4.219 — para qual orçamento
   // v4.7 — antes marca e fornecedor padrão eram buscados no banco e jogados
   // fora, e o saldo entrava nulo. Agora tudo que o sistema sabe vem junto.
   let saldo = null;
@@ -8622,16 +8662,16 @@ async function coAddBusca(idx){
   }catch(e){}
   const linhaCC = (typeof ccDados!=='undefined' && ccDados) ? ccDados.find(x=>x.material_id===m.id) : null;
   const op1 = coOpVazia(1);
-  if(m.fornecedor_padrao_id) op1.fornecedor_id = m.fornecedor_padrao_id;
-  if(m.marca) op1.marca = m.marca;
-  coItens.push(Object.assign(coContexto({
+  const novo = {};
+  const deFora = coPorHabitual(novo, op1, m.fornecedor_padrao_id, m.marca, coGrupoAtual);   // v4.243
+  coItens.push(Object.assign(novo, coContexto({
     id:null, material_id:m.id, material_nome:m.nome, qtd_desejada:null,
     saldo: saldo, minimo:m.estoque_minimo, grupo:coGrupoAtual, descricao_nf:m.descricao_nf||'',
     opcoes:[op1,coOpVazia(2),coOpVazia(3)],
   }, { qtd_kit:m.qtd_kit, unidade:m.unidade_medida, uc_valor:m.ultimo_valor_pago,
        uc_data: linhaCC?linhaCC.uc_data:null, consumo: linhaCC?linhaCC.consumo_medio_mensal:null })));
   document.getElementById('co-busca').value=''; document.getElementById('co-busca-res').style.display='none';
-  coRender(); toast(m.nome+' adicionado.','sucesso');
+  coRender(); toast(m.nome+' adicionado em '+coGrupoAtual+(deFora ? ' — sem a '+coFornNomeById(m.fornecedor_padrao_id)+', que é a habitual dele e não é deste orçamento' : '')+'.','sucesso');
 }
 
 // junta ao item da cotação o que o sistema já sabe sobre ele
@@ -8647,6 +8687,57 @@ function coContexto(item, extra){
   item.forn_conhecidos = f && f.fornecedores ? f.fornecedores : null;
   return item;
 }
+// ═══ v4.243 — O ITEM NÃO TRAZ FORNECEDOR DE FORA PARA DENTRO DO ORÇAMENTO ═══
+// Ela, 29/12: "está uma mistura total de fornecedores, isso ainda é um problema, toda
+// vez tenho que descobrir esse erro e ajustar". Todo caminho de inclusão punha o
+// fornecedor habitual do material na 1ª oferta, fosse o orçamento de quem fosse; e o
+// coRender (regra da v4.70, que protege oferta gravada e NÃO muda) o empurrava para o
+// grupo inteiro. O conserto é na ENTRADA: orçamento que já tem fornecedor não recebe
+// outro por tabela. Fica guardado em `forn_habitual` para quando o item mudar de grupo.
+// Devolve true quando o habitual ficou de fora.
+function coPorHabitual(item, op, fid, marca, grupo){
+  if(!fid){ if(marca) op.marca = marca; return false; }
+  const lista = coFornGrupo[grupo] || [];
+  if(lista.length && !lista.includes(fid)){
+    item.forn_habitual = { id: fid, marca: marca || '' };
+    return true;
+  }
+  op.fornecedor_id = fid;
+  if(marca) op.marca = marca;
+  // já registra: no envio em lote o próximo item precisa enxergar este fornecedor
+  if(!lista.length) coFornGrupo[grupo] = [fid];
+  return false;
+}
+// oferta com trabalho feito não se apaga. Só "não tem", sem preço, não conta: é resposta
+// ao orçamento de origem, e levá-la punha no destino um fornecedor que não vende o item
+function coOpTemTrabalho(o, it){
+  const ap = String(o.apresentacao||'').trim();
+  return o.preco_total != null || !!o.escolhida
+      || !!String(o.observacao||'').trim() || !!String(o.condicao_pagamento||'').trim()
+      || !!String(o.prazo_entrega||'').trim() || (!!ap && ap !== String(it.descricao_nf||'').trim());
+}
+// trocar de orçamento (seletor e arrastar): oferta vazia de fornecedor que não é do
+// destino fica para trás; em orçamento ainda sem fornecedor, vai o habitual do item
+function coLevarItem(i, destino){
+  const it = coItens[i];
+  if(!it || (it.grupo||'Orçamento 1') === destino) return;
+  const lista = coFornGrupo[destino] || [];
+  it.opcoes = (it.opcoes||[]).map(o =>
+    (o.nao_tem && !lista.includes(o.fornecedor_id) && !coOpTemTrabalho(o, it)) ? coOpVazia(o.slot) : o);
+  if(lista.length){
+    it.opcoes = it.opcoes.map(o => {
+      if(!o.fornecedor_id || lista.includes(o.fornecedor_id) || coOpTemTrabalho(o, it)) return o;
+      if(!it.forn_habitual) it.forn_habitual = { id: o.fornecedor_id, marca: o.marca || '' };
+      return coOpVazia(o.slot);
+    });
+  } else if(it.forn_habitual && !it.opcoes.some(o => o.fornecedor_id)){
+    if(!it.opcoes.length) it.opcoes = [coOpVazia(1)];
+    it.opcoes[0].fornecedor_id = it.forn_habitual.id;
+    if(!it.opcoes[0].marca) it.opcoes[0].marca = it.forn_habitual.marca;
+    delete it.forn_habitual;
+  }
+  it.grupo = destino;
+}
 // mover item entre grupos pelo seletor (alternativa ao arrastar)
 function coMoverItem(i, destino){
   if(!coItens[i]) return;
@@ -8658,7 +8749,7 @@ function coMoverItem(i, destino){
     coGruposExcluidos.delete(destino);   // v4.199
     coGruposEncerrados.delete(destino);  // v4.213 — item movido para cá: o grupo voltou a ter item aberto
   }
-  coItens[i].grupo = destino;
+  coLevarItem(i, destino);
   coRender();
   toast(coItens[i].material_nome+' → 📁 '+destino,'sucesso');
 }
@@ -9665,7 +9756,7 @@ function coDnD(){
     area.addEventListener('drop', e=>{
       e.preventDefault(); area.style.background='';
       if(coCardArrastado===null) return;
-      coItens[coCardArrastado].grupo = area.dataset.grupo;
+      coLevarItem(coCardArrastado, area.dataset.grupo);
       coCardArrastado=null; coRender();
     });
   });
